@@ -29,6 +29,10 @@ export const deviceUpdateSchema = z.strictObject({
   status: z.enum(["approved", "rejected", "revoked"]).optional(),
   label: z.string().trim().min(2).max(80).optional(),
 }).refine((value) => value.status || value.label, "Provide a status or label");
+export const ownDeviceUpdateSchema = z.strictObject({
+  status: z.literal("revoked").optional(),
+  label: z.string().trim().min(2).max(80).optional(),
+}).refine((value) => value.status || value.label, "Provide a status or label");
 export const branchAttendanceSettingsSchema = z.strictObject({
   latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180),
