@@ -1,4 +1,12 @@
 import { z } from "zod";
+import { isSafeExternalHttpsUrl, MAX_CATALOG_IMAGE_URLS } from "../../models/core/shared.js";
+
+// The first URL is the catalog item's default image; remaining URLs are gallery images.
+const catalogImageUrlsSchema = z.array(
+  z.string().trim().url().max(2048).refine(isSafeExternalHttpsUrl, "Use a public HTTPS image URL"),
+).max(MAX_CATALOG_IMAGE_URLS).optional().describe(
+  "First URL is the default image; up to four additional gallery images follow. Omit for existing image-free workflows.",
+);
 
 const objectIdSchema = z
   .union([
@@ -120,6 +128,7 @@ const categoryFields = {
     .toLowerCase()
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   description: z.string().trim().max(1000).optional(),
+  imageUrls: catalogImageUrlsSchema,
   appliesTo: z.array(z.enum(["service", "product", "package"])).min(1).max(3).optional(),
   sortOrder: z.number().int().min(0).optional(),
   isActive: z.boolean().optional(),
@@ -156,6 +165,7 @@ const serviceFields = {
     .toLowerCase()
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   description: z.string().trim().max(5000).optional(),
+  imageUrls: catalogImageUrlsSchema,
   targetClientGender: z.enum(["male", "female", "all"]).optional(),
   requiredSkillIds: z.array(objectIdSchema).max(100).optional(),
   duration: durationSchema,
@@ -195,7 +205,7 @@ const productFields = {
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   brand: z.string().trim().max(120).optional(),
   description: z.string().trim().max(5000).optional(),
-  imageUrls: z.array(z.string().trim().url().max(2048)).max(20).optional(),
+  imageUrls: catalogImageUrlsSchema,
   price: priceSchema,
   purchaseMode: z.enum(["in_store", "external_link", "inquiry"]).optional(),
   externalPurchaseUrl: z.string().trim().url().max(2048).optional(),
@@ -284,6 +294,7 @@ export const categoryUpdateSchema = z.object({
     name: categoryFields.name.optional(),
     slug: categoryFields.slug.optional(),
     description: categoryFields.description.nullable(),
+    imageUrls: categoryFields.imageUrls,
     appliesTo: categoryFields.appliesTo,
     sortOrder: categoryFields.sortOrder,
     isActive: categoryFields.isActive,
@@ -304,6 +315,7 @@ export const serviceUpdateSchema = z.object({
     name: serviceFields.name.optional(),
     slug: serviceFields.slug.optional(),
     description: serviceFields.description.nullable(),
+    imageUrls: serviceFields.imageUrls,
     targetClientGender: serviceFields.targetClientGender,
     requiredSkillIds: serviceFields.requiredSkillIds,
     duration: serviceFields.duration.optional(),

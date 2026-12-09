@@ -6,7 +6,7 @@ import {
   type IPricePresentation,
   PricePresentationSchema,
 } from "../core/pricing.js";
-import { getOrCreateModel, normalizeCode } from "../core/shared.js";
+import { getOrCreateModel, isSafeExternalHttpsUrl, MAX_CATALOG_IMAGE_URLS, normalizeCatalogImageUrls, normalizeCode } from "../core/shared.js";
 
 export interface IServiceDuration {
   applicationMinutes: number;
@@ -27,6 +27,7 @@ export interface IService {
   name: string;
   slug: string;
   description?: string;
+  imageUrls: string[];
   targetClientGender: "male" | "female" | "all";
   requiredSkillIds: Types.ObjectId[];
   duration: IServiceDuration;
@@ -83,6 +84,14 @@ const ServiceSchema = new Schema<IService>(
       match: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
     },
     description: { type: String, trim: true, maxlength: 5000 },
+    imageUrls: {
+      type: [{ type: String, trim: true, maxlength: 2048, validate: isSafeExternalHttpsUrl }],
+      default: [],
+      validate: {
+        validator: (urls: string[]) => urls.length <= MAX_CATALOG_IMAGE_URLS,
+        message: "Use one default image and at most four additional images",
+      },
+    },
     targetClientGender: { type: String, enum: ["male", "female", "all"], default: "all" },
     requiredSkillIds: [{ type: Schema.Types.ObjectId, ref: "Skill" }],
     duration: { type: ServiceDurationSchema, required: true },
@@ -108,6 +117,9 @@ ServiceSchema.index({ requiredSkillIds: 1, isActive: 1 });
 ServiceSchema.index({ isActive: 1, isOnlineBookable: 1, bookingMode: 1 });
 
 ServiceSchema.pre("validate", function () {
+  if (this.isNew || this.isModified("imageUrls")) {
+    this.imageUrls = normalizeCatalogImageUrls(this.imageUrls);
+  }
   this.requiredSkillIds = [
     ...new Map((this.requiredSkillIds ?? []).map((id) => [id.toString(), id])).values(),
   ];
