@@ -1,5 +1,12 @@
 import { z, type ZodType } from "zod";
 import * as attendance from "../validation/attendance.schemas.js";
+import {
+  adminGalleryListSchema,
+  galleryBulkCreateSchema,
+  galleryImageInputSchema,
+  galleryImageUpdateSchema,
+  publicGalleryListSchema,
+} from "../validation/gallery.schemas.js";
 
 import {
   branchCreateSchema,
@@ -192,6 +199,12 @@ const zodInputSchemas = {
   PackageUpdateInput: packageUpdateSchema.shape.body,
   BranchServiceCreateInput: branchServiceCreateSchema.shape.body,
   BranchServiceUpdateInput: branchServiceUpdateSchema.shape.body,
+
+  PublicGalleryListQuery: publicGalleryListSchema,
+  AdminGalleryListQuery: adminGalleryListSchema,
+  GalleryImageCreateInput: galleryImageInputSchema,
+  GalleryImageBulkCreateInput: galleryBulkCreateSchema,
+  GalleryImageUpdateInput: galleryImageUpdateSchema,
 
   CustomerListQuery: customerListQuerySchema,
   CustomerCreateInput: createCustomerBodySchema,
@@ -439,6 +452,19 @@ const staffPermissions = [
 ] as const;
 
 export const responseSchemas: Record<string, OpenApiSchema> = {
+  GalleryImage: documentSchema(
+    {
+      imageUrl: { type: "string", format: "uri", description: "Public HTTPS image URL; this API stores URLs, not image files." },
+      title: { type: "string" },
+      altText: { type: "string" },
+      description: { type: "string" },
+      tags: { type: "array", items: { type: "string" }, maxItems: 20, description: "Free-form labels; not linked to catalog products or other modules." },
+      sortOrder: { type: "integer", minimum: 0 },
+      isPublished: { type: "boolean" },
+      createdByUserId: objectId,
+    },
+    ["imageUrl", "tags", "sortOrder", "isPublished"],
+  ),
   AttendanceLocation: {
     type: "object",
     properties: {

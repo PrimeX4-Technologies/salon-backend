@@ -480,6 +480,17 @@ const attendanceRoutes: ApiRoute[] = [
   { method: "post", path: "/api/v1/admin/attendance/{id}/decision", tag: "Attendance Admin", summary: "Approve, reject or request correction", security: "staff", bodySchema: "AttendanceDecisionInput" },
 ];
 
+const galleryRoutes: ApiRoute[] = [
+  { method: "get", path: "/api/v1/public/gallery", tag: "Gallery", summary: "Browse published salon gallery images", security: "public", query: ["page", "limit", "tag", "search"] },
+  { method: "get", path: "/api/v1/public/gallery/{imageId}", tag: "Gallery", summary: "Get a published salon gallery image", security: "public" },
+  { method: "get", path: "/api/v1/admin/gallery", tag: "Gallery Admin", summary: "List all gallery images, including unpublished images", security: "admin", query: ["page", "limit", "tag", "search", "isPublished"] },
+  { method: "post", path: "/api/v1/admin/gallery", tag: "Gallery Admin", summary: "Create one gallery image from its URL", security: "admin", bodySchema: "GalleryImageCreateInput", statusCode: 201 },
+  { method: "post", path: "/api/v1/admin/gallery/bulk", tag: "Gallery Admin", summary: "Create up to 100 gallery images from URLs in one request", security: "admin", bodySchema: "GalleryImageBulkCreateInput", statusCode: 201 },
+  { method: "get", path: "/api/v1/admin/gallery/{imageId}", tag: "Gallery Admin", summary: "Get one gallery image", security: "admin" },
+  { method: "patch", path: "/api/v1/admin/gallery/{imageId}", tag: "Gallery Admin", summary: "Edit, reorder or publish a gallery image", security: "admin", bodySchema: "GalleryImageUpdateInput" },
+  { method: "delete", path: "/api/v1/admin/gallery/{imageId}", tag: "Gallery Admin", summary: "Delete a gallery image", security: "admin" },
+];
+
 const routes = [
   ...authRoutes,
   ...publicRoutes,
@@ -493,6 +504,7 @@ const routes = [
   ...notificationRoutes,
   ...integrationRoutes,
   ...attendanceRoutes,
+  ...galleryRoutes,
 ];
 
 type OperationKey = `${HttpMethod} ${string}`;
@@ -588,6 +600,8 @@ const bodySchemaByOperation: Partial<Record<OperationKey, InputSchemaName>> = {
 };
 
 const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
+  "/api/v1/public/gallery": "PublicGalleryListQuery",
+  "/api/v1/admin/gallery": "AdminGalleryListQuery",
   "/api/v1/employees/me/attendance/history": "AttendanceListQuery",
   "/api/v1/admin/attendance": "AttendanceListQuery",
   "/api/v1/admin/attendance/statistics": "AttendanceListQuery",
@@ -640,6 +654,8 @@ const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
 };
 
 const paginatedQuerySchemas = new Set<InputSchemaName>([
+  "PublicGalleryListQuery",
+  "AdminGalleryListQuery",
   "AttendanceListQuery",
   "AttendanceDeviceListQuery",
   "BranchListQuery",
@@ -671,6 +687,7 @@ const paginatedQuerySchemas = new Set<InputSchemaName>([
 ]);
 
 const noContentOperations = new Set<OperationKey>([
+  "delete /api/v1/admin/gallery/{imageId}",
   "post /api/v1/auth/logout",
   "post /api/v1/auth/logout-all",
   "post /api/v1/auth/password/reset",
@@ -697,6 +714,7 @@ const idempotentOperations = new Set<OperationKey>([
 ]);
 
 const unpaginatedArrayOperations = new Set<OperationKey>([
+  "post /api/v1/admin/gallery/bulk",
   "get /api/v1/employees/me/attendance/devices",
   "get /api/v1/employees/{employeeId}/skills",
   "get /api/v1/employees/{employeeId}/services",
@@ -726,6 +744,10 @@ interface ResponseShape {
 
 const responseShapeFor = (route: ApiRoute): ResponseShape => {
   const { path, method } = route;
+
+  if (path.startsWith("/api/v1/public/gallery") || path.startsWith("/api/v1/admin/gallery")) {
+    return { schema: "GalleryImage" };
+  }
 
   if (path.startsWith("/api/v1/employees/me/attendance") || path.startsWith("/api/v1/admin/attendance")) {
     if (path.endsWith("/state")) return { schema: "AttendanceState" };
@@ -1216,6 +1238,8 @@ export const openApiDocument = {
     { name: "Auth", description: "Customer, employee, and admin authentication" },
     { name: "Public", description: "Public salon, branch, and availability APIs" },
     { name: "Public Catalog", description: "Public services, products, and packages" },
+    { name: "Gallery", description: "Published salon-wide images, available without login" },
+    { name: "Gallery Admin", description: "Admin-only salon gallery management; requires manage_catalog permission" },
     { name: "Customers", description: "Customer profile and CRM APIs" },
     { name: "Customer Bookings", description: "Customer direct booking and waitlist APIs" },
     { name: "Customer Inquiries", description: "Customer quote/inquiry APIs" },

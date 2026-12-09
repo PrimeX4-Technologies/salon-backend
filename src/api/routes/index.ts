@@ -16,6 +16,7 @@ import {
   publicCatalogRouter,
 } from "./catalog.routes.js";
 import { adminIntegrationRouter } from "./integration.routes.js";
+import { adminGalleryRouter, publicGalleryRouter } from "./gallery.routes.js";
 import {
   adminNotificationRouter,
   selfNotificationRouter,
@@ -49,6 +50,7 @@ router.use(
 );
 
 router.use("/public/catalog", publicCatalogRouter);
+router.use("/public/gallery", publicGalleryRouter);
 router.use("/public", publicSchedulingRouter);
 router.use("/public", publicBusinessRouter);
 
@@ -59,6 +61,7 @@ router.use("/staff", staffBookingRouter);
 router.use("/notifications", selfNotificationRouter);
 
 router.use("/admin/catalog", adminCatalogRouter);
+router.use("/admin/gallery", adminGalleryRouter);
 router.use("/admin/scheduling", adminSchedulingRouter);
 router.use("/admin/notifications", adminNotificationRouter);
 router.use("/admin/integrations", adminIntegrationRouter);
