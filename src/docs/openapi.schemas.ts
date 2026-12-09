@@ -1,5 +1,12 @@
 import { z, type ZodType } from "zod";
 import * as attendance from "../validation/attendance.schemas.js";
+import {
+  adminGalleryListSchema,
+  galleryBulkCreateSchema,
+  galleryImageInputSchema,
+  galleryImageUpdateSchema,
+  publicGalleryListSchema,
+} from "../validation/gallery.schemas.js";
 
 import {
   branchCreateSchema,
@@ -150,6 +157,7 @@ const zodInputSchemas = {
   AttendanceActionInput: attendance.attendanceActionSchema,
   AttendanceDeviceRegisterInput: attendance.deviceRegisterSchema,
   AttendanceDeviceUpdateInput: attendance.deviceUpdateSchema,
+  AttendanceOwnDeviceUpdateInput: attendance.ownDeviceUpdateSchema,
   AttendanceSettingsInput: attendance.branchAttendanceSettingsSchema,
   AttendanceListQuery: attendance.attendanceListSchema,
   AttendanceDeviceListQuery: attendance.attendanceDeviceListSchema,
@@ -191,6 +199,12 @@ const zodInputSchemas = {
   PackageUpdateInput: packageUpdateSchema.shape.body,
   BranchServiceCreateInput: branchServiceCreateSchema.shape.body,
   BranchServiceUpdateInput: branchServiceUpdateSchema.shape.body,
+
+  PublicGalleryListQuery: publicGalleryListSchema,
+  AdminGalleryListQuery: adminGalleryListSchema,
+  GalleryImageCreateInput: galleryImageInputSchema,
+  GalleryImageBulkCreateInput: galleryBulkCreateSchema,
+  GalleryImageUpdateInput: galleryImageUpdateSchema,
 
   CustomerListQuery: customerListQuerySchema,
   CustomerCreateInput: createCustomerBodySchema,
@@ -310,6 +324,24 @@ const enumString = (values: readonly string[]): OpenApiSchema => ({
   type: "string",
   enum: values,
 });
+const catalogImageResponseFields: Record<string, OpenApiSchema> = {
+  imageUrl: {
+    ...nullable({ type: "string", format: "uri" }),
+    description: "Default image URL, or null when no image is configured. Present on catalog GET responses.",
+  },
+  images: {
+    type: "array",
+    maxItems: 4,
+    items: { type: "string", format: "uri" },
+    description: "Up to four gallery image URLs. Present on catalog GET responses.",
+  },
+  imageUrls: {
+    type: "array",
+    maxItems: 5,
+    items: { type: "string", format: "uri" },
+    description: "Stored URLs in display order, retained for existing clients. First URL is the default image.",
+  },
+};
 const documentSchema = (
   properties: Record<string, OpenApiSchema>,
   required: string[],
@@ -420,30 +452,112 @@ const staffPermissions = [
 ] as const;
 
 export const responseSchemas: Record<string, OpenApiSchema> = {
+  GalleryImage: documentSchema(
+    {
+      imageUrl: { type: "string", format: "uri", description: "Public HTTPS image URL; this API stores URLs, not image files." },
+      title: { type: "string" },
+      altText: { type: "string" },
+      description: { type: "string" },
+      tags: { type: "array", items: { type: "string" }, maxItems: 20, description: "Free-form labels; not linked to catalog products or other modules." },
+      sortOrder: { type: "integer", minimum: 0 },
+      isPublished: { type: "boolean" },
+      createdByUserId: objectId,
+    },
+    ["imageUrl", "tags", "sortOrder", "isPublished"],
+  ),
+  AttendanceLocation: {
+    type: "object",
+    properties: {
+      latitude: { type: "number", minimum: -90, maximum: 90 },
+      longitude: { type: "number", minimum: -180, maximum: 180 },
+      accuracyMeters: { type: "number", minimum: 0 },
+      capturedAt: dateTime,
+      distanceMeters: { type: "number", minimum: 0 },
+      insideGeofence: { type: "boolean" },
+      verified: { type: "boolean" },
+    },
+    required: ["latitude", "longitude", "accuracyMeters", "capturedAt", "distanceMeters", "insideGeofence", "verified"],
+    additionalProperties: false,
+  },
+  AttendanceShift: {
+    type: "object",
+    properties: {
+      startAt: dateTime, endAt: dateTime, breakMinutes: { type: "number" }, scheduleId: objectId,
+      breaks: { type: "array", items: { type: "object", properties: { startAt: dateTime, endAt: dateTime }, required: ["startAt", "endAt"] } },
+    },
+    additionalProperties: false,
+  },
+  AttendancePersonReference: {
+    anyOf: [objectId, { type: "object", properties: { _id: objectId, name: { type: "string" }, employeeCode: { type: "string" } }, required: ["_id", "name"] }],
+    description: "ObjectId on detail and mutations; populated employee/branch summary on list endpoints.",
+  },
   AttendanceRecord: { type: "object", properties: {
-    _id: objectId, employeeId: objectId, branchId: objectId, attendanceDate: localDate,
-    checkInAt: dateTime, checkOutAt: dateTime, checkInLocation: { type: "object", properties: {
-      latitude: { type: "number" }, longitude: { type: "number" }, accuracyMeters: { type: "number" },
-      capturedAt: dateTime, distanceMeters: { type: "number" }, insideGeofence: { type: "boolean" }, verified: { type: "boolean" },
-    } }, checkOutLocation: { type: "object" }, source: { type: "string" }, status: { type: "string" },
-    approvalStatus: { type: "string" }, lateMinutes: { type: "number" }, earlyDepartureMinutes: { type: "number" },
-    overtimeMinutes: { type: "number" }, workedMinutes: { type: "number" }, riskFlags: { type: "array", items: { type: "string" } },
-    adminNote: { type: "string" }, shift: { type: "object" }, createdAt: dateTime, updatedAt: dateTime,
-    branchAttendance: { $ref: "#/components/schemas/AttendanceSettings" },
-  }, required: ["_id", "employeeId", "branchId", "attendanceDate", "source", "status", "approvalStatus"], additionalProperties: true },
-  AttendanceDevice: { type: "object", properties: { _id: objectId, employeeId: objectId, deviceId: { type: "string" }, label: { type: "string" },
-    status: { type: "string" }, firstSeenAt: dateTime, lastSeenAt: dateTime }, additionalProperties: true },
-  AttendanceSettings: { type: "object", properties: { branchId: objectId, latitude: { type: "number" }, longitude: { type: "number" },
-    radiusMeters: { type: "number" }, maximumAccuracyMeters: { type: "number" }, enabled: { type: "boolean" }, requireLocation: { type: "boolean" },
-    requireApprovedDevice: { type: "boolean" }, requireAdminApproval: { type: "boolean" }, holidayDates: { type: "array", items: localDate } }, additionalProperties: true },
-  AttendanceState: { type: "object", properties: { state: { type: "string", enum: ["NOT_CHECKED_IN", "CHECKED_IN", "CHECKED_OUT", "MISSED", "ON_LEAVE"] },
-    record: { $ref: "#/components/schemas/AttendanceRecord" }, currentWorkedMinutes: { type: "number" },
-    branches: { type: "array", items: { type: "object" } }, timeZone: { type: "string" }, serverNow: dateTime }, additionalProperties: true },
-  AttendanceStatistics: { type: "object", properties: { scheduledToday: { type: "number" }, presentNow: { type: "number" }, present: { type: "number" }, checkedOut: { type: "number" },
-    absent: { type: "number" }, late: { type: "number" }, pendingApprovals: { type: "number" }, suspicious: { type: "number" },
-    totalWorkedHours: { type: "number" }, overtimeHours: { type: "number" }, dailyTrend: { type: "array", items: { type: "object" } } }, additionalProperties: true },
-  AttendanceDeviceEnrollment: { type: "object", properties: { device: { $ref: "#/components/schemas/AttendanceDevice" }, deviceSecret: { type: "string", description: "One-time browser credential; never returned by device-list endpoints" } }, required: ["device", "deviceSecret"] },
-  AttendanceBulkResults: { type: "array", items: { type: "object", properties: { id: objectId, success: { type: "boolean" }, code: { type: "string" } } } },
+    _id: objectId, employeeId: ref("AttendancePersonReference"), branchId: ref("AttendancePersonReference"), attendanceDate: localDate,
+    shift: ref("AttendanceShift"), checkInAt: dateTime, checkOutAt: dateTime,
+    checkInLocation: ref("AttendanceLocation"), checkOutLocation: ref("AttendanceLocation"),
+    checkInDeviceId: objectId, checkOutDeviceId: objectId,
+    source: { type: "string", enum: ["EMPLOYEE_WEB", "ADMIN_MANUAL", "ADMIN_CORRECTION", "SYSTEM"] },
+    status: { type: "string", enum: ["OPEN", "COMPLETED", "MISSED", "ON_LEAVE"] },
+    approvalStatus: { type: "string", enum: ["PENDING", "APPROVED", "REJECTED"] },
+    lateMinutes: { type: "number" }, earlyDepartureMinutes: { type: "number" }, overtimeMinutes: { type: "number" },
+    breakMinutes: { type: "number" }, workedMinutes: { type: "number" },
+    riskFlags: { type: "array", items: { type: "string" } }, employeeNote: { type: "string" }, adminNote: { type: "string" },
+    createdBy: objectId, updatedBy: objectId, decidedBy: objectId, decidedAt: dateTime, correctionRequestedAt: dateTime,
+    createdAt: dateTime, updatedAt: dateTime,
+  }, required: ["_id", "employeeId", "branchId", "attendanceDate", "source", "status", "approvalStatus", "lateMinutes", "earlyDepartureMinutes", "overtimeMinutes", "breakMinutes", "workedMinutes", "riskFlags", "createdAt", "updatedAt"], additionalProperties: true },
+  AttendanceDetail: { allOf: [ref("AttendanceRecord"), { type: "object", properties: {
+    branchAttendance: nullable({ type: "object", properties: {
+      latitude: { type: "number" }, longitude: { type: "number" }, radiusMeters: { type: "number" }, maximumAccuracyMeters: { type: "number" },
+    }, additionalProperties: true }),
+  } }] },
+  AttendanceDevice: { type: "object", properties: {
+    _id: objectId, employeeId: ref("AttendancePersonReference"), deviceId: { type: "string" }, label: { type: "string" },
+    browser: { type: "string" }, os: { type: "string" }, status: { type: "string", enum: ["pending", "approved", "rejected", "revoked"] },
+    firstSeenAt: dateTime, lastSeenAt: dateTime, approvedBy: objectId, approvedAt: dateTime, revokedBy: objectId, revokedAt: dateTime,
+    createdAt: dateTime, updatedAt: dateTime,
+  }, required: ["_id", "employeeId", "deviceId", "label", "status", "firstSeenAt", "lastSeenAt", "createdAt", "updatedAt"], additionalProperties: true },
+  AttendanceSettings: { type: "object", properties: {
+    _id: objectId, branchId: objectId, latitude: { type: "number" }, longitude: { type: "number" },
+    radiusMeters: { type: "integer" }, maximumAccuracyMeters: { type: "integer" }, enabled: { type: "boolean" },
+    requireLocation: { type: "boolean" }, requireApprovedDevice: { type: "boolean" }, requireAdminApproval: { type: "boolean" },
+    maxApprovedDevices: { type: "integer" }, earlyCheckInMinutes: { type: "integer" }, lateGraceMinutes: { type: "integer" },
+    checkoutGraceMinutes: { type: "integer" }, overtimeAfterMinutes: { type: "integer" },
+    holidayDates: { type: "array", items: localDate }, createdAt: dateTime, updatedAt: dateTime,
+  }, required: ["_id", "branchId", "latitude", "longitude", "radiusMeters", "maximumAccuracyMeters", "enabled", "requireLocation", "requireApprovedDevice", "requireAdminApproval", "maxApprovedDevices", "earlyCheckInMinutes", "lateGraceMinutes", "checkoutGraceMinutes", "overtimeAfterMinutes", "holidayDates", "createdAt", "updatedAt"], additionalProperties: true },
+  AttendanceState: { type: "object", properties: {
+    employee: ref("Employee"), state: { type: "string", enum: ["NOT_CHECKED_IN", "CHECKED_IN", "CHECKED_OUT", "MISSED", "ON_LEAVE"] },
+    record: nullable(ref("AttendanceRecord")), currentWorkedMinutes: { type: "number", minimum: 0 },
+    branches: { type: "array", items: { type: "object", properties: {
+      _id: objectId, name: { type: "string" }, code: { type: "string" }, attendance: nullable(ref("AttendanceSettings")),
+    }, required: ["_id", "name", "attendance"], additionalProperties: true } },
+    timeZone: { type: "string", example: "Asia/Colombo" }, serverNow: dateTime,
+  }, required: ["employee", "state", "currentWorkedMinutes", "branches", "timeZone", "serverNow"], additionalProperties: true },
+  AttendanceStatistics: { type: "object", properties: {
+    scheduledToday: { type: "integer" }, presentNow: { type: "integer" }, present: { type: "integer" }, checkedOut: { type: "integer" },
+    absent: { type: "integer" }, late: { type: "integer" }, earlyDepartures: { type: "integer" },
+    pendingApprovals: { type: "integer" }, suspicious: { type: "integer" }, totalWorkedHours: { type: "number" },
+    averageWorkedHours: { type: "number" }, overtimeHours: { type: "number" }, attendancePercentage: { type: "number" },
+    punctualityPercentage: { type: "number" },
+    dailyTrend: { type: "array", items: { type: "object", properties: {
+      date: localDate, present: { type: "integer" }, absent: { type: "integer" }, late: { type: "integer" },
+    }, required: ["date", "present", "absent", "late"] } },
+    branchComparison: { type: "array", items: { type: "object", properties: {
+      _id: { type: "object", properties: { branchId: objectId, date: localDate }, required: ["branchId", "date"] },
+      present: { type: "integer" }, checkedOut: { type: "integer" }, absent: { type: "integer" }, late: { type: "integer" },
+      early: { type: "integer" }, pending: { type: "integer" }, suspicious: { type: "integer" },
+      workedMinutes: { type: "number" }, overtimeMinutes: { type: "number" },
+    } } },
+    employeeRanking: { type: "array", items: { type: "object", properties: {
+      employeeId: objectId, employeeName: { type: "string" }, present: { type: "integer" }, late: { type: "integer" },
+      workedMinutes: { type: "number" }, overtimeMinutes: { type: "number" },
+    } } },
+  }, additionalProperties: false },
+  AttendanceDeviceEnrollment: { type: "object", properties: {
+    device: ref("AttendanceDevice"), deviceSecret: { type: "string", description: "One-time browser credential; never returned by device-list endpoints" },
+  }, required: ["device", "deviceSecret"], additionalProperties: false },
+  AttendanceBulkResults: { type: "array", items: { type: "object", properties: {
+    id: objectId, success: { type: "boolean" }, record: ref("AttendanceRecord"), code: { type: "string" },
+  }, required: ["id", "success"], additionalProperties: false } },
   Address: {
     type: "object",
     properties: {
@@ -654,6 +768,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       name: { type: "string" },
       slug: { type: "string" },
       description: { type: "string" },
+      ...catalogImageResponseFields,
       appliesTo: arrayOf(enumString(["service", "product", "package"])),
       sortOrder: { type: "integer", minimum: 0 },
       isActive: { type: "boolean" },
@@ -667,6 +782,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       name: { type: "string" },
       slug: { type: "string" },
       description: { type: "string" },
+      ...catalogImageResponseFields,
       targetClientGender: enumString(["male", "female", "all"]),
       requiredSkillIds: arrayOf(objectId),
       duration: ref("ServiceDuration"),
@@ -698,7 +814,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       slug: { type: "string" },
       brand: { type: "string" },
       description: { type: "string" },
-      imageUrls: arrayOf({ type: "string", format: "uri" }),
+      ...catalogImageResponseFields,
       price: ref("PricePresentation"),
       purchaseMode: enumString(["in_store", "external_link", "inquiry"]),
       externalPurchaseUrl: { type: "string", format: "uri" },

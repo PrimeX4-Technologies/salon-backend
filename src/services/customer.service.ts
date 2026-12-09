@@ -132,11 +132,11 @@ class CustomerService {
     const id = toObjectId(userId);
     await this.getMyProfile(userId);
 
-    await withTransaction(async (session) => {
-      const [customer, user] = await Promise.all([
-        customerRepository.findByUserId(id, session),
-        customerRepository.findCustomerUser(id, session),
-      ]);
+    return withTransaction(async (session) => {
+      // A MongoDB transaction must not run multiple operations in parallel on
+      // the same session.
+      const customer = await customerRepository.findByUserId(id, session);
+      const user = await customerRepository.findCustomerUser(id, session);
       if (!customer || !user) {
         throw ApiError.notFound(
           "Customer profile was not found",
@@ -167,9 +167,11 @@ class CustomerService {
         );
       }
 
+      // Do not reject an unrelated profile edit because an older preference
+      // has since become inactive.
       await this.assertPreferencesExist(
-        customer.preferredBranchId,
-        customer.preferredEmployeeId,
+        input.preferredBranchId !== undefined ? customer.preferredBranchId : undefined,
+        input.preferredEmployeeId !== undefined ? customer.preferredEmployeeId : undefined,
       );
       await customer.save({ session });
       if (user.isModified("name")) await user.save({ session });
@@ -183,8 +185,8 @@ class CustomerService {
         },
         session,
       );
+      return customer;
     });
-    return this.getMyProfile(userId);
   }
 
   async create(

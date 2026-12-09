@@ -72,7 +72,8 @@ export const updateCustomerBodySchema = createCustomerBodySchema
 
 export const updateMyCustomerProfileBodySchema = z
   .object({
-    name: z.string().trim().min(2).max(160).optional(),
+    // The profile name is synchronized to User.name, whose maximum is 120.
+    name: z.string().trim().min(2).max(120).optional(),
     preferredName: z.string().trim().min(1).max(80).nullish(),
     gender: customerGenderSchema.optional(),
     dateOfBirth: validLocalDateSchema.nullish(),

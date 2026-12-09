@@ -459,13 +459,13 @@ const integrationRoutes: ApiRoute[] = [
 
 const attendanceRoutes: ApiRoute[] = [
   { method: "get", path: "/api/v1/employees/me/attendance/state", tag: "Employee Attendance", summary: "Current attendance state, branch geofences and work duration", security: "employee" },
-  { method: "get", path: "/api/v1/employees/me/attendance/history", tag: "Employee Attendance", summary: "Own attendance history", security: "employee", query: ["from", "to", "status", "approvalStatus", "page", "limit"] },
+  { method: "get", path: "/api/v1/employees/me/attendance/history", tag: "Employee Attendance", summary: "Own attendance history", security: "employee", query: ["from", "to", "branchId", "status", "approvalStatus", "risk", "deviceId", "page", "limit"] },
   { method: "get", path: "/api/v1/employees/me/attendance/history/{id}", tag: "Employee Attendance", summary: "Own attendance detail", security: "employee" },
   { method: "post", path: "/api/v1/employees/me/attendance/check-in", tag: "Employee Attendance", summary: "Geofenced, device-backed check-in (Idempotency-Key required)", security: "employee", bodySchema: "AttendanceActionInput", statusCode: 201 },
   { method: "post", path: "/api/v1/employees/me/attendance/check-out", tag: "Employee Attendance", summary: "Geofenced checkout (Idempotency-Key required)", security: "employee", bodySchema: "AttendanceActionInput" },
   { method: "get", path: "/api/v1/employees/me/attendance/devices", tag: "Employee Attendance", summary: "List own enrolled devices", security: "employee" },
   { method: "post", path: "/api/v1/employees/me/attendance/devices", tag: "Employee Attendance", summary: "Enroll a browser device; secret returned once", security: "employee", bodySchema: "AttendanceDeviceRegisterInput", statusCode: 201 },
-  { method: "patch", path: "/api/v1/employees/me/attendance/devices/{id}", tag: "Employee Attendance", summary: "Rename or revoke own device", security: "employee", bodySchema: "AttendanceDeviceUpdateInput" },
+  { method: "patch", path: "/api/v1/employees/me/attendance/devices/{id}", tag: "Employee Attendance", summary: "Rename or revoke own device", security: "employee", bodySchema: "AttendanceOwnDeviceUpdateInput" },
   { method: "get", path: "/api/v1/admin/attendance", tag: "Attendance Admin", summary: "Branch-scoped attendance board", security: "staff", query: ["from", "to", "branchId", "employeeId", "status", "approvalStatus", "risk", "deviceId", "page", "limit"] },
   { method: "get", path: "/api/v1/admin/attendance/statistics", tag: "Attendance Admin", summary: "Branch-scoped attendance statistics", security: "staff", query: ["from", "to", "branchId"] },
   { method: "get", path: "/api/v1/admin/attendance/export", tag: "Attendance Admin", summary: "Stream detailed or monthly matrix attendance as CSV or XLSX", security: "staff", query: ["format", "layout", "from", "to", "branchId", "employeeId", "approvalStatus"] },
@@ -478,6 +478,17 @@ const attendanceRoutes: ApiRoute[] = [
   { method: "get", path: "/api/v1/admin/attendance/{id}", tag: "Attendance Admin", summary: "Attendance detail and location evidence", security: "staff" },
   { method: "patch", path: "/api/v1/admin/attendance/{id}", tag: "Attendance Admin", summary: "Audited attendance correction", security: "staff", bodySchema: "AttendanceCorrectionInput" },
   { method: "post", path: "/api/v1/admin/attendance/{id}/decision", tag: "Attendance Admin", summary: "Approve, reject or request correction", security: "staff", bodySchema: "AttendanceDecisionInput" },
+];
+
+const galleryRoutes: ApiRoute[] = [
+  { method: "get", path: "/api/v1/public/gallery", tag: "Gallery", summary: "Browse published salon gallery images", security: "public", query: ["page", "limit", "tag", "search"] },
+  { method: "get", path: "/api/v1/public/gallery/{imageId}", tag: "Gallery", summary: "Get a published salon gallery image", security: "public" },
+  { method: "get", path: "/api/v1/admin/gallery", tag: "Gallery Admin", summary: "List all gallery images, including unpublished images", security: "admin", query: ["page", "limit", "tag", "search", "isPublished"] },
+  { method: "post", path: "/api/v1/admin/gallery", tag: "Gallery Admin", summary: "Create one gallery image from its URL", security: "admin", bodySchema: "GalleryImageCreateInput", statusCode: 201 },
+  { method: "post", path: "/api/v1/admin/gallery/bulk", tag: "Gallery Admin", summary: "Create up to 100 gallery images from URLs in one request", security: "admin", bodySchema: "GalleryImageBulkCreateInput", statusCode: 201 },
+  { method: "get", path: "/api/v1/admin/gallery/{imageId}", tag: "Gallery Admin", summary: "Get one gallery image", security: "admin" },
+  { method: "patch", path: "/api/v1/admin/gallery/{imageId}", tag: "Gallery Admin", summary: "Edit, reorder or publish a gallery image", security: "admin", bodySchema: "GalleryImageUpdateInput" },
+  { method: "delete", path: "/api/v1/admin/gallery/{imageId}", tag: "Gallery Admin", summary: "Delete a gallery image", security: "admin" },
 ];
 
 const routes = [
@@ -493,6 +504,7 @@ const routes = [
   ...notificationRoutes,
   ...integrationRoutes,
   ...attendanceRoutes,
+  ...galleryRoutes,
 ];
 
 type OperationKey = `${HttpMethod} ${string}`;
@@ -588,6 +600,8 @@ const bodySchemaByOperation: Partial<Record<OperationKey, InputSchemaName>> = {
 };
 
 const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
+  "/api/v1/public/gallery": "PublicGalleryListQuery",
+  "/api/v1/admin/gallery": "AdminGalleryListQuery",
   "/api/v1/employees/me/attendance/history": "AttendanceListQuery",
   "/api/v1/admin/attendance": "AttendanceListQuery",
   "/api/v1/admin/attendance/statistics": "AttendanceListQuery",
@@ -640,6 +654,8 @@ const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
 };
 
 const paginatedQuerySchemas = new Set<InputSchemaName>([
+  "PublicGalleryListQuery",
+  "AdminGalleryListQuery",
   "AttendanceListQuery",
   "AttendanceDeviceListQuery",
   "BranchListQuery",
@@ -671,6 +687,7 @@ const paginatedQuerySchemas = new Set<InputSchemaName>([
 ]);
 
 const noContentOperations = new Set<OperationKey>([
+  "delete /api/v1/admin/gallery/{imageId}",
   "post /api/v1/auth/logout",
   "post /api/v1/auth/logout-all",
   "post /api/v1/auth/password/reset",
@@ -697,6 +714,7 @@ const idempotentOperations = new Set<OperationKey>([
 ]);
 
 const unpaginatedArrayOperations = new Set<OperationKey>([
+  "post /api/v1/admin/gallery/bulk",
   "get /api/v1/employees/me/attendance/devices",
   "get /api/v1/employees/{employeeId}/skills",
   "get /api/v1/employees/{employeeId}/services",
@@ -727,6 +745,10 @@ interface ResponseShape {
 const responseShapeFor = (route: ApiRoute): ResponseShape => {
   const { path, method } = route;
 
+  if (path.startsWith("/api/v1/public/gallery") || path.startsWith("/api/v1/admin/gallery")) {
+    return { schema: "GalleryImage" };
+  }
+
   if (path.startsWith("/api/v1/employees/me/attendance") || path.startsWith("/api/v1/admin/attendance")) {
     if (path.endsWith("/state")) return { schema: "AttendanceState" };
     if (path.endsWith("/statistics")) return { schema: "AttendanceStatistics" };
@@ -734,6 +756,7 @@ const responseShapeFor = (route: ApiRoute): ResponseShape => {
     if (path.endsWith("/decisions/bulk")) return { schema: "AttendanceBulkResults" };
     if (path.endsWith("/devices") && method === "post") return { schema: "AttendanceDeviceEnrollment" };
     if (path.includes("/devices")) return { schema: "AttendanceDevice" };
+    if (path === "/api/v1/admin/attendance/{id}" && method === "get") return { schema: "AttendanceDetail" };
     return { schema: "AttendanceRecord" };
   }
 
@@ -946,7 +969,7 @@ const pathParameterSchema = (name: string): OpenApiSchema => {
   if (name === "provider") {
     return { type: "string", pattern: "^[a-z0-9][a-z0-9_-]*$", minLength: 1, maxLength: 80 };
   }
-  return name.endsWith("Id")
+  return name === "id" || name.endsWith("Id")
     ? { type: "string", pattern: objectIdPattern }
     : { type: "string" };
 };
@@ -966,6 +989,17 @@ const queryDescriptions: Record<string, string> = {
   search: "Case-insensitive text search.",
   from: "Inclusive range start as an ISO 8601 timestamp with offset.",
   to: "Exclusive range end as an ISO 8601 timestamp with offset.",
+};
+
+const attendanceQueryDescriptions: Record<string, string> = {
+  from: "Inclusive attendance date in salon local time (YYYY-MM-DD).",
+  to: "Inclusive attendance date in salon local time (YYYY-MM-DD).",
+  branchId: "Filter to one branch within your access scope.",
+  employeeId: "Filter to one employee within your branch scope.",
+  deviceId: "Attendance device MongoDB ID, not the browser-generated deviceId.",
+  risk: "yes returns records with risk flags; no returns records without them.",
+  format: "Download format; defaults to csv.",
+  layout: "detailed includes one row per date; matrix summarizes a calendar month. Defaults to detailed.",
 };
 
 const queryParameters = (schemaName: InputSchemaName | undefined) => {
@@ -1025,6 +1059,9 @@ const resolveDataSchema = (
 ): OpenApiSchema => {
   const responseShape = responseShapeFor(route);
   let schema: OpenApiSchema = { $ref: `#/components/schemas/${responseShape.schema}` };
+  if (route.method === "get" && route.path.endsWith("/attendance/branches/{branchId}/settings")) {
+    schema = { anyOf: [schema, { type: "null" }], description: "Null until attendance is configured for this branch." };
+  }
   if (paginated || arrayResponse || responseShape.key === "sessions") {
     schema = { type: "array", items: schema };
   }
@@ -1047,6 +1084,17 @@ const systemRoutes: ApiRoute[] = [
 ];
 
 const documentedRoutes = [...systemRoutes, ...routes];
+
+const attendancePermissionFor = (route: ApiRoute): string | undefined => {
+  if (route.path.startsWith("/api/v1/employees/me/attendance/")) return "view_own_attendance";
+  if (!route.path.startsWith("/api/v1/admin/attendance")) return undefined;
+  if (route.path.includes("/devices")) return "manage_attendance_devices";
+  if (route.path.endsWith("/settings")) return "manage_attendance_settings";
+  if (route.path.endsWith("/export")) return "export_attendance";
+  if (route.path.endsWith("/decision") || route.path.endsWith("/decisions/bulk")) return "approve_attendance";
+  return "manage_attendance";
+};
+
 const seenOperations = new Set<OperationKey>();
 const paths: Record<string, Record<string, unknown>> = {};
 
@@ -1078,9 +1126,15 @@ for (const route of documentedRoutes) {
   const parameters = [
     { $ref: "#/components/parameters/RequestId" },
     ...extractPathParameters(route.path),
-    ...queryParameters(querySchemaName),
+    ...queryParameters(querySchemaName)
+      .filter((parameter) => !route.path.includes("/attendance") || route.query?.includes(parameter.name))
+      .map((parameter) => route.path.includes("/attendance") && attendanceQueryDescriptions[parameter.name]
+        ? { ...parameter, description: attendanceQueryDescriptions[parameter.name] }
+        : parameter),
     ...(idempotentOperations.has(key)
-      ? [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      ? [{ $ref: route.path.startsWith("/api/v1/employees/me/attendance/")
+        ? "#/components/parameters/AttendanceIdempotencyKey"
+        : "#/components/parameters/IdempotencyKey" }]
       : []),
     ...(key === "post /api/v1/auth/refresh"
       ? [{ $ref: "#/components/parameters/CsrfToken" }]
@@ -1115,8 +1169,12 @@ for (const route of documentedRoutes) {
     503: errorResponse("MongoDB, Redis, provider, configuration, or request-protection dependency unavailable", rateLimited),
   };
   if (route.path === "/api/v1/admin/attendance/export") {
-    responses["200"] = { description: "Streaming attendance download", headers: commonResponseHeaders(true), content: {
-      "text/csv": { schema: { type: "string" } },
+    responses["200"] = { description: "Streaming attendance download (not wrapped in the JSON success envelope)", headers: {
+      ...commonResponseHeaders(true),
+      "Content-Disposition": { description: "Attachment filename for the chosen layout and date range.", schema: { type: "string" } },
+      "Cache-Control": { description: "private, no-store", schema: { type: "string" } },
+    }, content: {
+      "text/csv": { schema: { type: "string", format: "binary" } },
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { schema: { type: "string", format: "binary" } },
     } };
   }
@@ -1145,6 +1203,7 @@ for (const route of documentedRoutes) {
   const operation = {
     tags: [route.tag],
     summary: route.summary,
+    ...(attendancePermissionFor(route) ? { description: `Requires the \`${attendancePermissionFor(route)}\` staff permission and access to the requested branch.` } : {}),
     operationId: `${route.method}_${route.path
       .replace(/^\/api\/v1\//, "")
       .replace(/^\//, "")
@@ -1179,6 +1238,8 @@ export const openApiDocument = {
     { name: "Auth", description: "Customer, employee, and admin authentication" },
     { name: "Public", description: "Public salon, branch, and availability APIs" },
     { name: "Public Catalog", description: "Public services, products, and packages" },
+    { name: "Gallery", description: "Published salon-wide images, available without login" },
+    { name: "Gallery Admin", description: "Admin-only salon gallery management; requires manage_catalog permission" },
     { name: "Customers", description: "Customer profile and CRM APIs" },
     { name: "Customer Bookings", description: "Customer direct booking and waitlist APIs" },
     { name: "Customer Inquiries", description: "Customer quote/inquiry APIs" },
@@ -1228,6 +1289,13 @@ export const openApiDocument = {
         required: true,
         description: "Required replay-safe operation key. Reusing it with different input returns 409.",
         schema: { type: "string", minLength: 8, maxLength: 200 },
+      },
+      AttendanceIdempotencyKey: {
+        name: "Idempotency-Key",
+        in: "header",
+        required: true,
+        description: "Unique random 16–128 character key for this attendance attempt. A retry must reuse the same key and request body.",
+        schema: { type: "string", pattern: "^[A-Za-z0-9_-]{16,128}$", minLength: 16, maxLength: 128 },
       },
       CsrfToken: {
         name: "X-CSRF-Token",

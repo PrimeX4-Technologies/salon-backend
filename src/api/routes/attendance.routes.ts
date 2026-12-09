@@ -19,7 +19,7 @@ employeeAttendanceRouter.post("/check-in", attemptLimiter, validate({ body: sche
 employeeAttendanceRouter.post("/check-out", attemptLimiter, validate({ body: schemas.attendanceActionSchema }), controller.checkOut);
 employeeAttendanceRouter.get("/devices", controller.myDevices);
 employeeAttendanceRouter.post("/devices", attemptLimiter, validate({ body: schemas.deviceRegisterSchema }), controller.registerDevice);
-employeeAttendanceRouter.patch("/devices/:id", validate({ params: schemas.attendanceDeviceParams, body: schemas.deviceUpdateSchema }), controller.updateMyDevice);
+employeeAttendanceRouter.patch("/devices/:id", validate({ params: schemas.attendanceDeviceParams, body: schemas.ownDeviceUpdateSchema }), controller.updateMyDevice);
 
 export const adminAttendanceRouter = Router();
 adminAttendanceRouter.use(authenticate, authorizeRoles("admin", "employee"));

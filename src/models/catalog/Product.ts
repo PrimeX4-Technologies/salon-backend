@@ -4,6 +4,8 @@ import { type IPricePresentation, PricePresentationSchema } from "../core/pricin
 import {
   getOrCreateModel,
   isSafeExternalHttpsUrl,
+  MAX_CATALOG_IMAGE_URLS,
+  normalizeCatalogImageUrls,
   normalizeCode,
 } from "../core/shared.js";
 
@@ -48,7 +50,14 @@ const ProductSchema = new Schema<IProduct>(
     },
     brand: { type: String, trim: true, maxlength: 120 },
     description: { type: String, trim: true, maxlength: 5000 },
-    imageUrls: [{ type: String, trim: true, maxlength: 2048 }],
+    imageUrls: {
+      type: [{ type: String, trim: true, maxlength: 2048, validate: isSafeExternalHttpsUrl }],
+      default: [],
+      validate: {
+        validator: (urls: string[]) => urls.length <= MAX_CATALOG_IMAGE_URLS,
+        message: "Use one default image and at most four additional images",
+      },
+    },
     price: { type: PricePresentationSchema, required: true },
     purchaseMode: {
       type: String,
@@ -80,7 +89,9 @@ ProductSchema.pre("validate", function () {
   this.branchIds = [
     ...new Map((this.branchIds ?? []).map((id) => [id.toString(), id])).values(),
   ];
-  this.imageUrls = [...new Set((this.imageUrls ?? []).map((url) => url.trim()).filter(Boolean))];
+  if (this.isNew || this.isModified("imageUrls")) {
+    this.imageUrls = normalizeCatalogImageUrls(this.imageUrls);
+  }
 
   if (this.availableAtAllBranches) this.branchIds = [];
   if (!this.availableAtAllBranches && this.branchIds.length === 0) {

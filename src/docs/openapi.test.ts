@@ -41,9 +41,9 @@ const collectRefs = (value: unknown, refs: string[] = []): string[] => {
 
 describe("OpenAPI contract", () => {
   it("documents every Express API route plus the four system checks", () => {
-    // There are 202 method registrations in src/api/routes/*.routes.ts.
-    expect(operations).toHaveLength(206);
-    expect(new Set(operations.map(({ key }) => key)).size).toBe(206);
+    // Includes all Express API operations plus the four system checks.
+    expect(operations).toHaveLength(234);
+    expect(new Set(operations.map(({ key }) => key)).size).toBe(234);
   });
 
   it("contains only resolvable local component references", () => {
@@ -80,6 +80,11 @@ describe("OpenAPI contract", () => {
           continue;
         }
         const responseContent = response.content as JsonObject;
+        if (key === "get /api/v1/admin/attendance/export") {
+          expect(responseContent).toHaveProperty("text/csv");
+          expect(responseContent).toHaveProperty("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+          continue;
+        }
         const responseMedia = responseContent["application/json"] as JsonObject;
         expect(responseMedia.schema, `${key} ${status}`).toBeTypeOf("object");
       }
@@ -118,6 +123,19 @@ describe("OpenAPI contract", () => {
     expect(JSON.stringify(envelope)).toContain(
       "#/components/schemas/PaginationMeta",
     );
+  });
+
+  it("documents gallery read access and URL-only admin bulk creation", () => {
+    const publicList = openApiDocument.paths["/api/v1/public/gallery"]?.get as JsonObject;
+    expect(publicList.security).toEqual([]);
+    expect(JSON.stringify(publicList.responses)).toContain("PaginationMeta");
+
+    const bulkCreate = openApiDocument.paths["/api/v1/admin/gallery/bulk"]?.post as JsonObject;
+    expect(bulkCreate.security).toEqual([{ bearerAuth: [] }]);
+    expect(JSON.stringify(bulkCreate.requestBody)).toContain("GalleryImageBulkCreateInput");
+    const response = (bulkCreate.responses as JsonObject)["201"] as JsonObject;
+    expect(JSON.stringify(response)).toContain("GalleryImage");
+    expect(JSON.stringify(response)).toContain('"type":"array"');
   });
 
   it("documents compact lifecycle and public-hours payloads accurately", () => {
