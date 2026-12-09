@@ -101,6 +101,16 @@ const normalizeOptionalFields = <T extends Record<string, unknown>>(payload: T):
   return normalized;
 };
 
+const withCatalogImages = <T extends { imageUrls?: string[] }>(item: T) => {
+  const imageUrls = Array.isArray(item.imageUrls) ? item.imageUrls : [];
+  return {
+    ...item,
+    imageUrls,
+    imageUrl: imageUrls[0] ?? null,
+    images: imageUrls.slice(1, 5),
+  };
+};
+
 const requireCategory = async (
   categoryId: string,
   appliesTo: "service" | "product" | "package",
@@ -443,7 +453,7 @@ export const listCategories = async (
       .lean(),
     CatalogCategory.countDocuments(filter),
   ]);
-  return { data, pagination: buildPaginationMeta(total, pagination) };
+  return { data: data.map(withCatalogImages), pagination: buildPaginationMeta(total, pagination) };
 };
 
 export const getCategory = async (categoryId: string, publicOnly = false) => {
@@ -456,7 +466,7 @@ export const getCategory = async (categoryId: string, publicOnly = false) => {
   if (!category) {
     throw ApiError.notFound("Catalog category not found", "CATEGORY_NOT_FOUND");
   }
-  return category;
+  return withCatalogImages(category);
 };
 
 export const createCategory = async (
@@ -597,7 +607,7 @@ export const listServices = async (
       .lean(),
     ServiceModel.countDocuments(filter),
   ]);
-  return { data, pagination: buildPaginationMeta(total, pagination) };
+  return { data: data.map(withCatalogImages), pagination: buildPaginationMeta(total, pagination) };
 };
 
 export const getService = async (
@@ -630,7 +640,7 @@ export const getService = async (
       );
     }
   }
-  return { service, branchConfiguration };
+  return { service: withCatalogImages(service), branchConfiguration };
 };
 
 export const createService = async (
@@ -740,11 +750,6 @@ export const listProducts = async (
   if (publicOnly) {
     filter.isActive = true;
     filter.isPublished = true;
-    // Legacy records may still contain the formerly accepted "instant" value.
-    // Packages are inquiry-based until atomic package expansion is implemented.
-    filter.bookingMode = {
-      $in: ["request_quote", "consultation_required"],
-    };
   } else {
     if (query.isActive !== undefined) filter.isActive = query.isActive;
     if (query.isPublished !== undefined) filter.isPublished = query.isPublished;
@@ -782,7 +787,7 @@ export const listProducts = async (
       .lean(),
     Product.countDocuments(filter),
   ]);
-  return { data, pagination: buildPaginationMeta(total, pagination) };
+  return { data: data.map(withCatalogImages), pagination: buildPaginationMeta(total, pagination) };
 };
 
 export const getProduct = async (productId: string, publicOnly = false) => {
@@ -794,7 +799,7 @@ export const getProduct = async (productId: string, publicOnly = false) => {
     .populate("categoryId", "name slug")
     .lean();
   if (!product) throw ApiError.notFound("Product not found", "PRODUCT_NOT_FOUND");
-  return product;
+  return withCatalogImages(product);
 };
 
 export const createProduct = async (

@@ -311,6 +311,24 @@ const enumString = (values: readonly string[]): OpenApiSchema => ({
   type: "string",
   enum: values,
 });
+const catalogImageResponseFields: Record<string, OpenApiSchema> = {
+  imageUrl: {
+    ...nullable({ type: "string", format: "uri" }),
+    description: "Default image URL, or null when no image is configured. Present on catalog GET responses.",
+  },
+  images: {
+    type: "array",
+    maxItems: 4,
+    items: { type: "string", format: "uri" },
+    description: "Up to four gallery image URLs. Present on catalog GET responses.",
+  },
+  imageUrls: {
+    type: "array",
+    maxItems: 5,
+    items: { type: "string", format: "uri" },
+    description: "Stored URLs in display order, retained for existing clients. First URL is the default image.",
+  },
+};
 const documentSchema = (
   properties: Record<string, OpenApiSchema>,
   required: string[],
@@ -724,6 +742,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       name: { type: "string" },
       slug: { type: "string" },
       description: { type: "string" },
+      ...catalogImageResponseFields,
       appliesTo: arrayOf(enumString(["service", "product", "package"])),
       sortOrder: { type: "integer", minimum: 0 },
       isActive: { type: "boolean" },
@@ -737,6 +756,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       name: { type: "string" },
       slug: { type: "string" },
       description: { type: "string" },
+      ...catalogImageResponseFields,
       targetClientGender: enumString(["male", "female", "all"]),
       requiredSkillIds: arrayOf(objectId),
       duration: ref("ServiceDuration"),
@@ -768,7 +788,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       slug: { type: "string" },
       brand: { type: "string" },
       description: { type: "string" },
-      imageUrls: arrayOf({ type: "string", format: "uri" }),
+      ...catalogImageResponseFields,
       price: ref("PricePresentation"),
       purchaseMode: enumString(["in_store", "external_link", "inquiry"]),
       externalPurchaseUrl: { type: "string", format: "uri" },

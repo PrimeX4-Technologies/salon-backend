@@ -88,6 +88,11 @@ export const isSafeExternalHttpsUrl = (value: string): boolean => {
   }
 };
 
+export const MAX_CATALOG_IMAGE_URLS = 5;
+
+export const normalizeCatalogImageUrls = (urls: string[] = []): string[] =>
+  [...new Set(urls.map((url) => url.trim()).filter(Boolean))];
+
 export const timeToMinutes = (value: string): number => {
   const [hours, minutes] = value.split(":").map(Number);
   return hours * 60 + minutes;
