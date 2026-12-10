@@ -228,6 +228,7 @@ const packageFields = {
     .toLowerCase()
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   description: z.string().trim().max(10_000).optional(),
+  imageUrls: catalogImageUrlsSchema,
   kind: z.enum(["bundle", "wedding", "event"]).optional(),
   bookingMode: z.enum(["request_quote", "consultation_required"]).optional(),
   minimumPartySize: z.number().int().min(1).max(500).optional(),
@@ -366,6 +367,7 @@ export const packageUpdateSchema = z.object({
     name: packageFields.name.optional(),
     slug: packageFields.slug.optional(),
     description: packageFields.description.nullable(),
+    imageUrls: packageFields.imageUrls,
     kind: packageFields.kind,
     bookingMode: packageFields.bookingMode,
     minimumPartySize: packageFields.minimumPartySize,

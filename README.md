@@ -893,6 +893,8 @@ The entire salon deployment uses one IANA timezone, defaulting to `Asia/Colombo`
 
 Categories are hierarchical and declare whether they apply to services, products, packages, or a combination.
 
+Categories, services, products, and packages all accept an optional `imageUrls` array on their admin create and update endpoints. Supply up to five public HTTPS URLs in display order: the first is the default/cover image and up to four more are additional images. Send `imageUrls: []` on PATCH to clear them. Public and admin catalog GET list/detail responses include `imageUrl` (the first URL, or `null`), `images` (the remaining URLs), and the original `imageUrls` array. These APIs store image URLs only; image file hosting/uploading is handled separately. `BranchService` uses its parent service's imagery instead of storing another image set.
+
 A service defines:
 
 - Client gender routing.
