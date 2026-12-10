@@ -833,6 +833,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       name: { type: "string" },
       slug: { type: "string" },
       description: { type: "string" },
+      ...catalogImageResponseFields,
       kind: enumString(["bundle", "wedding", "event"]),
       bookingMode: enumString(["request_quote", "consultation_required"]),
       minimumPartySize: { type: "integer" },
@@ -858,7 +859,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       isPublished: { type: "boolean" },
       sortOrder: { type: "integer" },
     },
-    ["categoryId", "branchIds", "availableAtAllBranches", "code", "name", "slug", "kind", "bookingMode", "minimumPartySize", "allowsOffsite", "travelMinutesBefore", "travelMinutesAfter", "serviceComponents", "productInclusions", "price", "isActive", "isPublished", "sortOrder"],
+    ["categoryId", "branchIds", "availableAtAllBranches", "code", "name", "slug", "imageUrls", "kind", "bookingMode", "minimumPartySize", "allowsOffsite", "travelMinutesBefore", "travelMinutesAfter", "serviceComponents", "productInclusions", "price", "isActive", "isPublished", "sortOrder"],
   ),
   BranchService: documentSchema(
     {

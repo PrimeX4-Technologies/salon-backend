@@ -911,7 +911,7 @@ export const listPackages = async (
       .lean(),
     ServicePackage.countDocuments(filter),
   ]);
-  return { data, pagination: buildPaginationMeta(total, pagination) };
+  return { data: data.map(withCatalogImages), pagination: buildPaginationMeta(total, pagination) };
 };
 
 export const getPackage = async (packageId: string, publicOnly = false) => {
@@ -935,7 +935,7 @@ export const getPackage = async (packageId: string, publicOnly = false) => {
   if (!servicePackage) {
     throw ApiError.notFound("Service package not found", "PACKAGE_NOT_FOUND");
   }
-  return servicePackage;
+  return withCatalogImages(servicePackage);
 };
 
 export const createPackage = async (
