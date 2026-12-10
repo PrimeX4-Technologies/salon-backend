@@ -138,6 +138,20 @@ describe("OpenAPI contract", () => {
     expect(JSON.stringify(response)).toContain('"type":"array"');
   });
 
+  it("documents package images in write bodies and read responses", () => {
+    const schemas = openApiDocument.components.schemas as JsonObject;
+    const createInput = schemas.PackageCreateInput as JsonObject;
+    const updateInput = schemas.PackageUpdateInput as JsonObject;
+    const packageResponse = schemas.ServicePackage as JsonObject;
+
+    expect((createInput.properties as JsonObject).imageUrls).toBeDefined();
+    expect((updateInput.properties as JsonObject).imageUrls).toBeDefined();
+    const responseProperties = packageResponse.properties as JsonObject;
+    expect(responseProperties).toHaveProperty("imageUrl");
+    expect(responseProperties).toHaveProperty("images");
+    expect(responseProperties).toHaveProperty("imageUrls");
+  });
+
   it("documents compact lifecycle and public-hours payloads accurately", () => {
     const bookingCancel = openApiDocument.paths[
       "/api/v1/customer/bookings/{bookingId}/cancel"
