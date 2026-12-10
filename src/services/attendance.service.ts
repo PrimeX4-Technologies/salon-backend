@@ -97,11 +97,12 @@ class AttendanceService {
 
   private evidence(location: NonNullable<AttendanceAction["location"]>, settings: Awaited<ReturnType<AttendanceService["branchSettings"]>>, now: Date): ILocationEvidence {
     const capturedAt = new Date(location.capturedAt);
-    if (now.getTime() - capturedAt.getTime() > 90_000 || capturedAt.getTime() - now.getTime() > 5000) {
+    if (now.getTime() - capturedAt.getTime() > 300_000 || capturedAt.getTime() - now.getTime() > 30_000) {
       throw ApiError.badRequest("Location is stale. Obtain a fresh GPS reading", "LOCATION_STALE");
     }
-    if (location.accuracy > settings.maximumAccuracyMeters) {
-      throw ApiError.badRequest(`GPS accuracy must be within ${settings.maximumAccuracyMeters} metres`, "LOCATION_INACCURATE");
+    const effectiveMaxAccuracy = Math.max(settings.maximumAccuracyMeters, settings.radiusMeters);
+    if (location.accuracy > effectiveMaxAccuracy) {
+      throw ApiError.badRequest(`GPS accuracy must be within ${effectiveMaxAccuracy} metres`, "LOCATION_INACCURATE");
     }
     const distanceMeters = haversine(location, settings);
     if (distanceMeters > settings.radiusMeters) throw ApiError.forbidden(`You are ${distanceMeters} metres from the branch; move within ${settings.radiusMeters} metres`, "OUTSIDE_GEOFENCE");
