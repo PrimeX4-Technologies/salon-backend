@@ -268,6 +268,15 @@ export class TokenService {
       throw new RefreshTokenReuseError(claims.sub);
     }
 
+    if (!session && family?.currentSessionId === claims.jti) {
+      // Another request consumed the token but has not yet issued its replacement.
+      // This is a recoverable rotation race, not a revoked session.
+      throw ApiError.conflict(
+        "Refresh is already in progress; retry with the newest cookie",
+        "REFRESH_ALREADY_ROTATED",
+      );
+    }
+
     if (
       !session ||
       session.userId !== claims.sub ||
