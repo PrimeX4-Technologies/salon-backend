@@ -236,8 +236,8 @@ class AttendanceService {
       if (open.branchId.toString() !== input.branchId) throw ApiError.conflict("Check out at the same branch where you checked in", "BRANCH_MISMATCH");
       const breakMinutes = consumedBreakMinutes(open.shift?.breaks, open.checkInAt!, now);
       const workedMinutes = Math.max(0, minuteDiff(now, open.checkInAt!) - breakMinutes);
-      const earlyDepartureMinutes = open.shift ? Math.max(0, minuteDiff(open.shift.endAt, now) - settings.checkoutGraceMinutes) : 0;
-      const overtimeMinutes = open.shift ? Math.max(0, minuteDiff(now, open.shift.endAt) - settings.overtimeAfterMinutes) : 0;
+      const earlyDepartureMinutes = open.shift?.endAt ? Math.max(0, minuteDiff(open.shift.endAt, now) - settings.checkoutGraceMinutes) : 0;
+      const overtimeMinutes = open.shift?.endAt ? Math.max(0, minuteDiff(now, open.shift.endAt) - settings.overtimeAfterMinutes) : 0;
       const checkoutRiskFlags = [earlyDepartureMinutes > 120 ? "VERY_EARLY_DEPARTURE" : "", !evidence ? "CHECKOUT_LOCATION_MISSING" : ""].filter(Boolean);
       return withTransaction(async (session) => {
         const record = await AttendanceRecord.findOneAndUpdate({ _id: open._id, status: "OPEN" }, { $set: { status: "COMPLETED", checkOutAt: now,
