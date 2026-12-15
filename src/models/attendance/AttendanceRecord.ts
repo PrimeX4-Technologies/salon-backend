@@ -21,11 +21,13 @@ export interface IAttendanceRecord {
   checkOutLocation?: ILocationEvidence;
   checkInDeviceId?: Types.ObjectId;
   checkOutDeviceId?: Types.ObjectId;
+  checkInDevice?: { label: string; browser?: string };
+  checkOutDevice?: { label: string; browser?: string };
   checkInKey?: string;
   checkOutKey?: string;
   checkInRequestHash?: string;
   checkOutRequestHash?: string;
-  source: "EMPLOYEE_WEB" | "ADMIN_MANUAL" | "ADMIN_CORRECTION" | "SYSTEM";
+  source: "EMPLOYEE_WEB" | "ADMIN_QR_SCAN" | "ADMIN_MANUAL" | "ADMIN_CORRECTION" | "SYSTEM";
   status: "OPEN" | "COMPLETED" | "MISSED" | "ON_LEAVE";
   approvalStatus: "PENDING" | "APPROVED" | "REJECTED";
   lateMinutes: number;
@@ -59,9 +61,11 @@ const schema = new Schema<IAttendanceRecord>({
   checkInLocation: locationSchema, checkOutLocation: locationSchema,
   checkInDeviceId: { type: Schema.Types.ObjectId, ref: "AttendanceDevice" },
   checkOutDeviceId: { type: Schema.Types.ObjectId, ref: "AttendanceDevice" },
+  checkInDevice: { label: { type: String, maxlength: 160 }, browser: { type: String, maxlength: 500 } },
+  checkOutDevice: { label: { type: String, maxlength: 160 }, browser: { type: String, maxlength: 500 } },
   checkInKey: String, checkOutKey: String,
   checkInRequestHash: String, checkOutRequestHash: String,
-  source: { type: String, enum: ["EMPLOYEE_WEB", "ADMIN_MANUAL", "ADMIN_CORRECTION", "SYSTEM"], required: true },
+  source: { type: String, enum: ["EMPLOYEE_WEB", "ADMIN_QR_SCAN", "ADMIN_MANUAL", "ADMIN_CORRECTION", "SYSTEM"], required: true },
   status: { type: String, enum: ["OPEN", "COMPLETED", "MISSED", "ON_LEAVE"], required: true },
   approvalStatus: { type: String, enum: ["PENDING", "APPROVED", "REJECTED"], required: true },
   lateMinutes: { type: Number, default: 0 }, earlyDepartureMinutes: { type: Number, default: 0 },

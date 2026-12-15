@@ -17,6 +17,7 @@ const key = (req: Request) => {
   return value;
 };
 export const myAttendanceState = catchAsync(async (req, res) => sendSuccess(res, await attendanceService.myState(actor(req))));
+export const createAttendanceQr = catchAsync(async (req, res) => sendSuccess(res, await attendanceService.createQr(actor(req), req.body as { mode: "check-in" | "check-out" })));
 export const myAttendanceList = catchAsync(async (req, res) => {
   const result = await attendanceService.list(actor(req), req.query as unknown as AttendanceList, true);
   sendPaginated(res, result.items, result.pagination);
@@ -34,6 +35,7 @@ export const adminAttendanceList = catchAsync(async (req, res) => {
 export const adminAttendanceDetail = catchAsync(async (req, res) => sendSuccess(res, await attendanceService.detail(actor(req), getValidatedParam(req, "id"))));
 export const adminAttendanceStats = catchAsync(async (req, res) => sendSuccess(res, await attendanceService.stats(actor(req), req.query as unknown as AttendanceList)));
 export const manualAttendance = catchAsync(async (req, res) => sendCreated(res, await attendanceService.manual(actor(req), req.body as AttendanceManual, getAuditContext(req, res))));
+export const scanAttendanceQr = catchAsync(async (req, res) => sendCreated(res, await attendanceService.scanQr(actor(req), (req.body as { token: string }).token, req.get("user-agent") || "Admin scanner", getAuditContext(req, res))));
 export const correctAttendance = catchAsync(async (req, res) => sendSuccess(res, await attendanceService.correct(actor(req), getValidatedParam(req, "id"), req.body as AttendanceCorrection, getAuditContext(req, res))));
 export const decideAttendance = catchAsync(async (req, res) => sendSuccess(res, await attendanceService.decide(actor(req), getValidatedParam(req, "id"), req.body as AttendanceDecision, getAuditContext(req, res))));
 export const bulkDecideAttendance = catchAsync(async (req, res) => {

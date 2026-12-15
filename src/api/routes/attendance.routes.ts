@@ -13,6 +13,7 @@ const exportLimiter = createRateLimiter({ namespace: "attendance-export", limit:
 export const employeeAttendanceRouter = Router();
 employeeAttendanceRouter.use(authenticate, authorizeRoles("employee"), requirePermissions("view_own_attendance"));
 employeeAttendanceRouter.get("/state", controller.myAttendanceState);
+employeeAttendanceRouter.post("/qr", attemptLimiter, validate({ body: schemas.attendanceQrSchema }), controller.createAttendanceQr);
 employeeAttendanceRouter.get("/history", validate({ query: schemas.attendanceListSchema }), controller.myAttendanceList);
 employeeAttendanceRouter.get("/history/:id", validate({ params: schemas.attendanceIdParams }), controller.myAttendanceDetail);
 employeeAttendanceRouter.post("/check-in", attemptLimiter, validate({ body: schemas.attendanceActionSchema }), controller.checkIn);
@@ -27,6 +28,7 @@ adminAttendanceRouter.get("/", requirePermissions("manage_attendance"), validate
 adminAttendanceRouter.get("/statistics", requirePermissions("manage_attendance"), validate({ query: schemas.attendanceListSchema }), controller.adminAttendanceStats);
 adminAttendanceRouter.get("/export", requirePermissions("export_attendance"), exportLimiter, validate({ query: schemas.attendanceExportSchema }), controller.exportAttendance);
 adminAttendanceRouter.post("/manual", requirePermissions("manage_attendance"), validate({ body: schemas.attendanceManualSchema }), controller.manualAttendance);
+adminAttendanceRouter.post("/scan", requirePermissions("manage_attendance"), attemptLimiter, validate({ body: schemas.attendanceScanSchema }), controller.scanAttendanceQr);
 adminAttendanceRouter.post("/decisions/bulk", requirePermissions("approve_attendance"), validate({ body: schemas.attendanceBulkDecisionSchema }), controller.bulkDecideAttendance);
 adminAttendanceRouter.get("/devices", requirePermissions("manage_attendance_devices"), validate({ query: schemas.attendanceDeviceListSchema }), controller.listAdminDevices);
 adminAttendanceRouter.patch("/devices/:id", requirePermissions("manage_attendance_devices"), validate({ params: schemas.attendanceDeviceParams, body: schemas.deviceUpdateSchema }), controller.updateAdminDevice);

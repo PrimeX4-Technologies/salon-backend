@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Types } from "mongoose";
 import { Temporal } from "@js-temporal/polyfill";
 
@@ -15,7 +15,7 @@ import { recordAudit, type AuditActorContext } from "./audit.service.js";
 import { redisService } from "./redis.service.js";
 import { ApiError } from "../utils/ApiError.js";
 import { withTransaction } from "../utils/database.js";
-import type { AttendanceAction, AttendanceCorrection, AttendanceDecision, AttendanceList, AttendanceManual, AttendanceSettingsInput } from "../validation/attendance.schemas.js";
+import type { AttendanceAction, AttendanceCorrection, AttendanceDecision, AttendanceList, AttendanceManual, AttendanceQr, AttendanceSettingsInput } from "../validation/attendance.schemas.js";
 
 type Scope = { allBranches: boolean; branchIds: Types.ObjectId[]; permissions: StaffPermission[] };
 const oid = (value: string) => new Types.ObjectId(value);
@@ -166,6 +166,56 @@ class AttendanceService {
     return { employee, state: open ? "CHECKED_IN" : onApprovedLeave ? "ON_LEAVE" : todayRecord?.status === "COMPLETED" ? "CHECKED_OUT" : todayRecord?.status === "MISSED" ? "MISSED" : todayRecord?.status === "ON_LEAVE" ? "ON_LEAVE" : "NOT_CHECKED_IN", record: todayRecord,
       currentWorkedMinutes: open?.checkInAt ? Math.max(0, minuteDiff(new Date(), open.checkInAt) - consumedBreakMinutes(open.shift?.breaks, open.checkInAt, new Date())) : todayRecord?.workedMinutes ?? 0,
       branches: branches.map((branch) => ({ ...branch, attendance: settings.find((item) => item.branchId.equals(branch._id)) ?? null })), timeZone: config.TIME_ZONE, serverNow: new Date() };
+  }
+
+  async createQr(userId: string, input: AttendanceQr) {
+    const scope = await this.scope(userId, "view_own_attendance");
+    const employee = await this.ownEmployee(userId);
+    const branchId = employee.branchIds.find((id) => scope.allBranches || scope.branchIds.some((allowed) => allowed.equals(id)));
+    if (!branchId) throw ApiError.forbidden("No attendance branch is assigned to your account", "EMPLOYEE_BRANCH_FORBIDDEN");
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const payload = Buffer.from(JSON.stringify({ v: 1, employeeId: employee.id, branchId: branchId.toString(), mode: input.mode, expiresAt: expiresAt.toISOString(), nonce: randomBytes(12).toString("base64url") })).toString("base64url");
+    const signature = createHmac("sha256", config.AUTH_ACTION_TOKEN_SECRET).update(payload).digest("base64url");
+    return { token: `${payload}.${signature}`, expiresAt: expiresAt.toISOString(), mode: input.mode };
+  }
+
+  async scanQr(userId: string, token: string, scannerBrowser: string, audit: AuditActorContext) {
+    const [payload, signature, extra] = token.split(".");
+    const expected = createHmac("sha256", config.AUTH_ACTION_TOKEN_SECRET).update(payload || "").digest("base64url");
+    const supplied = Buffer.from(signature || ""); const signed = Buffer.from(expected);
+    if (!payload || !signature || extra || supplied.length !== signed.length || !timingSafeEqual(supplied, signed)) throw ApiError.badRequest("This QR code is invalid. Ask the employee to generate a new code.", "QR_INVALID");
+    let data: { v: number; employeeId: string; branchId: string; mode: "check-in" | "check-out"; expiresAt: string };
+    try { data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")); } catch { throw ApiError.badRequest("This QR code is invalid. Ask the employee to generate a new code.", "QR_INVALID"); }
+    if (data.v !== 1 || !Types.ObjectId.isValid(data.employeeId) || !Types.ObjectId.isValid(data.branchId) || !["check-in", "check-out"].includes(data.mode) || Number.isNaN(new Date(data.expiresAt).getTime()) || new Date(data.expiresAt) <= new Date()) throw ApiError.badRequest("This QR code has expired. Ask the employee to generate a new code.", "QR_EXPIRED");
+    const scope = await this.scope(userId, "manage_attendance"); this.assertBranch(scope, data.branchId);
+    const employee = await Employee.findOne({ _id: oid(data.employeeId), status: "active" });
+    if (!employee || !employee.branchIds.some((id) => id.toString() === data.branchId)) throw ApiError.badRequest("This employee is not active at the selected branch.", "QR_EMPLOYEE_UNAVAILABLE");
+    const now = new Date(), settings = await BranchAttendanceSettings.findOne({ branchId: oid(data.branchId) }).lean();
+    const scanner = { label: "Admin scanner", browser: scannerBrowser.slice(0, 500) };
+    const lock = await redisService.acquireLock(`attendance:${employee.id}`, 15_000);
+    if (!lock) throw ApiError.conflict("An attendance action is in progress. Scan again shortly.", "ATTENDANCE_BUSY");
+    try {
+      if (data.mode === "check-in") {
+        if (await AttendanceRecord.exists({ employeeId: employee._id, status: "OPEN" })) throw ApiError.conflict("This employee is already checked in.", "ALREADY_CHECKED_IN");
+        const shift = await this.shift(employee._id, oid(data.branchId), now);
+        if (await AttendanceRecord.exists({ employeeId: employee._id, branchId: oid(data.branchId), attendanceDate: shift.date })) throw ApiError.conflict("Attendance has already been recorded for this employee today.", "ATTENDANCE_DATE_EXISTS");
+        if (shift.snapshot && now.getTime() < shift.snapshot.startAt.getTime() - (settings?.earlyCheckInMinutes ?? 60) * 60000) throw ApiError.forbidden("It is too early to check in for this employee's shift.", "CHECK_IN_TOO_EARLY");
+        const lateMinutes = shift.snapshot ? Math.max(0, minuteDiff(now, shift.snapshot.startAt) - (settings?.lateGraceMinutes ?? 10)) : 0;
+        return withTransaction(async (session) => {
+          const [record] = await AttendanceRecord.create([{ employeeId: employee._id, branchId: oid(data.branchId), attendanceDate: shift.date, shift: shift.snapshot, checkInAt: now, checkInDevice: scanner, source: "ADMIN_QR_SCAN", status: "OPEN", approvalStatus: settings?.requireAdminApproval ? "PENDING" : "APPROVED", lateMinutes, breakMinutes: 0, riskFlags: !shift.snapshot ? ["NO_SCHEDULE"] : [], createdBy: oid(userId), updatedBy: oid(userId) }], { session });
+          await recordAudit({ context: audit, action: "attendance.qr_check_in", entityType: "AttendanceRecord", entityId: record._id, changes: { employeeId: employee.id, branchId: data.branchId, scanner } }, session); return record;
+        });
+      }
+      const open = await AttendanceRecord.findOne({ employeeId: employee._id, status: "OPEN" });
+      if (!open) throw ApiError.conflict("No open check-in was found for this employee.", "NOT_CHECKED_IN");
+      if (open.branchId.toString() !== data.branchId) throw ApiError.conflict("Check out must be scanned at the same branch.", "BRANCH_MISMATCH");
+      const breakMinutes = consumedBreakMinutes(open.shift?.breaks, open.checkInAt!, now), workedMinutes = Math.max(0, minuteDiff(now, open.checkInAt!) - breakMinutes), earlyDepartureMinutes = open.shift?.endAt ? Math.max(0, minuteDiff(open.shift.endAt, now) - (settings?.checkoutGraceMinutes ?? 10)) : 0, overtimeMinutes = open.shift?.endAt ? Math.max(0, minuteDiff(now, open.shift.endAt) - (settings?.overtimeAfterMinutes ?? 15)) : 0;
+      return withTransaction(async (session) => {
+        const record = await AttendanceRecord.findOneAndUpdate({ _id: open._id, status: "OPEN" }, { $set: { status: "COMPLETED", checkOutAt: now, checkOutDevice: scanner, breakMinutes, workedMinutes, earlyDepartureMinutes, overtimeMinutes, updatedBy: oid(userId), ...(earlyDepartureMinutes > 120 ? { approvalStatus: "PENDING" } : {}) }, ...(earlyDepartureMinutes > 120 ? { $addToSet: { riskFlags: "VERY_EARLY_DEPARTURE" } } : {}) }, { new: true, runValidators: true, session });
+        if (!record) throw ApiError.conflict("Attendance was already checked out.", "ALREADY_CHECKED_OUT");
+        await recordAudit({ context: audit, action: "attendance.qr_check_out", entityType: "AttendanceRecord", entityId: record._id, changes: { scanner, workedMinutes } }, session); return record;
+      });
+    } finally { await redisService.releaseLock(`attendance:${employee.id}`, lock); }
   }
 
   async mutateOwn(userId: string, mode: "check-in" | "check-out", input: AttendanceAction, key: string, audit: AuditActorContext) {

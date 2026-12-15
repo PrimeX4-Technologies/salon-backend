@@ -19,6 +19,12 @@ export const attendanceActionSchema = z.strictObject({
   }).optional(),
   note: z.string().trim().max(1000).optional(),
 });
+export const attendanceQrSchema = z.strictObject({
+  mode: z.enum(["check-in", "check-out"]),
+});
+export const attendanceScanSchema = z.strictObject({
+  token: z.string().trim().min(32).max(2048),
+});
 export const deviceRegisterSchema = z.strictObject({
   deviceId: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/),
   label: z.string().trim().min(2).max(80),
@@ -90,6 +96,7 @@ export const attendanceDeviceListSchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type AttendanceAction = z.infer<typeof attendanceActionSchema>;
+export type AttendanceQr = z.infer<typeof attendanceQrSchema>;
 export type AttendanceList = z.infer<typeof attendanceListSchema>;
 export type AttendanceManual = z.infer<typeof attendanceManualSchema>;
 export type AttendanceCorrection = z.infer<typeof attendanceCorrectionSchema>;
