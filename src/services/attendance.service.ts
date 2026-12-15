@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Types } from "mongoose";
 import { Temporal } from "@js-temporal/polyfill";
+import QRCode from "qrcode";
 
 import { config } from "../config/env.js";
 import StaffAccess, { type StaffPermission } from "../models/access/StaffAccess.js";
@@ -176,7 +177,9 @@ class AttendanceService {
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     const payload = Buffer.from(JSON.stringify({ v: 1, employeeId: employee.id, branchId: branchId.toString(), mode: input.mode, expiresAt: expiresAt.toISOString(), nonce: randomBytes(12).toString("base64url") })).toString("base64url");
     const signature = createHmac("sha256", config.AUTH_ACTION_TOKEN_SECRET).update(payload).digest("base64url");
-    return { token: `${payload}.${signature}`, expiresAt: expiresAt.toISOString(), mode: input.mode };
+    const token = `${payload}.${signature}`;
+    const qrDataUrl = await QRCode.toDataURL(token, { width: 256, margin: 1 });
+    return { token, qrDataUrl, expiresAt: expiresAt.toISOString(), mode: input.mode };
   }
 
   async scanQr(userId: string, token: string, scannerBrowser: string, audit: AuditActorContext) {
