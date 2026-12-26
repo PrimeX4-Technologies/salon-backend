@@ -1,3 +1,4 @@
+import { STAFF_PERMISSIONS } from "../models/access/StaffAccess.js";
 import * as payroll from "../validation/payroll.schemas.js";
 import { z, type ZodType } from "zod";
 import * as attendance from "../validation/attendance.schemas.js";
@@ -438,22 +439,7 @@ const userSchema = {
   additionalProperties: false,
 } satisfies OpenApiSchema;
 
-const staffPermissions = [
-  "manage_business",
-  "manage_settings",
-  "manage_branches",
-  "manage_catalog",
-  "view_customers",
-  "manage_customers",
-  "manage_staff",
-  "manage_schedules",
-  "manage_bookings",
-  "view_booking_payments",
-  "manage_notifications",
-  "manage_integrations",
-  "view_own_attendance", "manage_attendance", "approve_attendance", "export_attendance",
-  "manage_attendance_settings", "manage_attendance_devices",
-] as const;
+const staffPermissions = STAFF_PERMISSIONS;
 
 export const responseSchemas: Record<string, OpenApiSchema> = {
   GalleryImage: documentSchema(
@@ -1434,25 +1420,56 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
     required: ["schedulingStatus", "idempotentReplay", "booking"],
     additionalProperties: false,
   },
-  PayrollPolicy: { type: "object", properties: { _id: objectId, version: { type: "integer" }, effectiveFrom: localDate,
-    rules: convertZodSchema(payroll.policySchema) }, required: ["version", "effectiveFrom", "rules"] },
-  EmployeeCompensation: { ...convertZodSchema(payroll.compensationSchema), properties: { ...(convertZodSchema(payroll.compensationSchema).properties as Record<string, unknown>), employeeId: objectId, version: { type: "integer" } }, additionalProperties: true },
-  EmployeeDeduction: { type: "object", properties: { _id: objectId, employeeId: objectId, month: { type: "string" },
-    date: localDate, kind: { type: "string" }, sourceIds: { type: "array", items: { type: "string" } },
-    review: { type: "array", items: { type: "string" } }, approvalStatus: enumString(["REVIEW", "APPROVED"]),
-    basicMinor: { type: "integer" }, allowanceMinor: { type: "integer" }, fineMinor: { type: "integer" },
-    allowanceBeforeMinor: { type: "integer" }, allowanceAfterMinor: { type: "integer" },
-    delayMinutes: { type: "number" }, graceMinutes: { type: "number" }, scheduledMinutes: { type: "number" },
-    paidMinutes: { type: "number" }, unpaidMinutes: { type: "number" }, excuseUsed: { type: "boolean" },
-    revision: { type: "integer" }, policySnapshot: convertZodSchema(payroll.policySchema), salarySnapshot: convertZodSchema(payroll.compensationSchema) },
-    required: ["employeeId", "month", "date", "kind", "basicMinor", "allowanceMinor", "fineMinor", "review"] },
-  MonthlyPayrollSummary: { type: "object", properties: { _id: objectId, employeeId: objectId,
-    month: { type: "string" }, status: enumString(["draft", "finalized"]), revision: { type: "integer" }, calculatedAt: dateTime,
-    finalizedAt: dateTime, finalizedBy: objectId,
-    totals: { type: "object", properties: { review: { type: "array", items: { type: "string" } }, ...Object.fromEntries(["basicMonthlyMinor", "allowanceMinor", "basicDeductionMinor", "allowanceDeductionMinor",
-      "fineMinor", "totalDeductionMinor", "remainingAllowanceMinor", "adjustedSalaryMinor", "lateExcusesUsed", "lateExcusesRemaining"].map((key) => [key, { type: "integer" }])) } },
-    policySnapshots: { type: "array", items: ref("PayrollPolicy") }, salarySnapshots: { type: "array", items: ref("EmployeeCompensation") } },
-    required: ["employeeId", "month", "status", "revision"] },
+  ActiveStaffAccess: { allOf: [ref("StaffAccess"), { type: "object", properties: { status: { const: "active" } } }] },
+  SelfStaffAccess: {
+    type: "object", properties: { access: nullable(ref("ActiveStaffAccess")) },
+    required: ["access"], additionalProperties: false,
+  },
+  PayrollPolicy: {
+    ...documentSchema({ singletonKey: { type: "string" }, version: { type: "integer" }, effectiveFrom: localDate,
+      rules: convertZodSchema(payroll.policySchema), createdBy: objectId }, ["singletonKey", "version", "effectiveFrom", "rules"]),
+    additionalProperties: true,
+  },
+  EmployeeCompensation: {
+    ...documentSchema({ ...(convertZodSchema(payroll.compensationSchema).properties as Record<string, OpenApiSchema>),
+      employeeId: objectId, version: { type: "integer" }, createdBy: objectId },
+      ["employeeId", "version", "effectiveFrom", "basicMonthlyMinor", "deductionEligible"]),
+    additionalProperties: true,
+  },
+  EmployeeDeduction: {
+    ...documentSchema({ employeeId: objectId, month: { type: "string", pattern: "^\\d{4}-(0[1-9]|1[0-2])$" },
+      key: { type: "string" }, date: localDate, kind: { type: "string" }, sourceIds: arrayOf({ type: "string" }),
+      review: arrayOf({ type: "string" }), approvalStatus: enumString(["REVIEW", "APPROVED"]),
+      ...Object.fromEntries(["basicMinor", "allowanceMinor", "fineMinor", "allowanceBeforeMinor", "allowanceAfterMinor", "revision"].map((key) => [key, { type: "integer" }])),
+      ...Object.fromEntries(["delayMinutes", "graceMinutes", "scheduledMinutes", "paidMinutes", "unpaidMinutes"].map((key) => [key, { type: "number" }])),
+      excuseUsed: { type: "boolean" },
+      policySnapshot: { ...convertZodSchema(payroll.policySchema), additionalProperties: true, description: "Rules actually used by the engine, including its disabled fallback when no effective policy exists; not proof of a persisted policy record." },
+      salarySnapshot: { ...convertZodSchema(payroll.compensationSchema), additionalProperties: true, description: "Compensation actually used by the engine. MISSING_COMPENSATION review identifies the existing fallback (zero basic salary, deductionEligible false); metadata is present only for persisted compensation." },
+      adjustment: { type: "object", properties: { reason: { type: "string" }, actorUserId: { type: "string" }, at: dateTime, stale: { type: "boolean" } }, required: ["reason", "actorUserId", "at"], additionalProperties: true },
+    }, ["employeeId", "month", "key", "date", "kind", "sourceIds", "review", "approvalStatus", "revision",
+      "basicMinor", "allowanceMinor", "fineMinor", "allowanceBeforeMinor", "allowanceAfterMinor", "delayMinutes",
+      "graceMinutes", "scheduledMinutes", "paidMinutes", "unpaidMinutes", "excuseUsed", "policySnapshot", "salarySnapshot"]),
+    additionalProperties: true,
+  },
+  PayrollTotals: {
+    type: "object", properties: { review: arrayOf({ type: "string" }),
+      ...Object.fromEntries(["basicMonthlyMinor", "allowanceMinor", "basicDeductionMinor", "allowanceDeductionMinor", "fineMinor", "totalDeductionMinor", "remainingAllowanceMinor", "adjustedSalaryMinor", "lateExcusesUsed", "lateExcusesRemaining"].map((key) => [key, { type: "integer" }])) },
+    required: ["review", "basicMonthlyMinor", "allowanceMinor", "basicDeductionMinor", "allowanceDeductionMinor", "fineMinor", "totalDeductionMinor", "remainingAllowanceMinor", "adjustedSalaryMinor", "lateExcusesUsed", "lateExcusesRemaining"], additionalProperties: false,
+  },
+  MonthlyPayrollSummary: {
+    ...documentSchema({ employeeId: objectId, month: { type: "string", pattern: "^\\d{4}-(0[1-9]|1[0-2])$" },
+      status: enumString(["draft", "finalized"]), revision: { type: "integer" }, calculatedAt: dateTime,
+      finalizedAt: dateTime, finalizedBy: objectId, sourceFingerprint: { type: "string" },
+      totals: ref("PayrollTotals"), policySnapshots: arrayOf(ref("PayrollPolicy")), salarySnapshots: arrayOf(ref("EmployeeCompensation")),
+    }, ["employeeId", "month", "status", "revision", "policySnapshots", "salarySnapshots"]),
+    description: "Persisted summary. Calculated records require totals and calculatedAt. Uncalculated drafts omit both; never null or fabricated totals. Finalized records require finalizedAt. finalizedBy is omitted if no actor was supplied. Snapshot arrays can be empty when source data is missing; totals.review and ledger review describe missing sources.",
+    oneOf: [
+      { type: "object", properties: { status: { const: "draft" }, totals: ref("PayrollTotals"), calculatedAt: dateTime }, required: ["totals", "calculatedAt"] },
+      { type: "object", properties: { status: { const: "finalized" }, totals: ref("PayrollTotals"), calculatedAt: dateTime, finalizedAt: dateTime }, required: ["totals", "calculatedAt", "finalizedAt"] },
+      { type: "object", properties: { status: { const: "draft" }, totals: false, calculatedAt: false } },
+    ],
+    additionalProperties: true,
+  },
   Health: {
     type: "object",
     properties: { success: { type: "boolean", const: true }, status: { type: "string", const: "ok" }, timeZone: { type: "string" }, uptimeSeconds: { type: "integer", minimum: 0 } },

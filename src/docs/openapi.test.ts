@@ -42,8 +42,8 @@ const collectRefs = (value: unknown, refs: string[] = []): string[] => {
 describe("OpenAPI contract", () => {
   it("documents every Express API route plus the four system checks", () => {
     // Includes all Express API operations plus the four system checks.
-    expect(operations).toHaveLength(248);
-    expect(new Set(operations.map(({ key }) => key)).size).toBe(248);
+    expect(operations).toHaveLength(249);
+    expect(new Set(operations.map(({ key }) => key)).size).toBe(249);
   });
 
   it("contains only resolvable local component references", () => {

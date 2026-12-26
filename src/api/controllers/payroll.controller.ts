@@ -74,8 +74,8 @@ export const exportPayroll = catchAsync(async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.setHeader("Content-Disposition", `attachment; filename="payroll-${month(req)}.csv"`);
   res.write("employeeId,month,status,basicMinor,allowanceMinor,basicDeductionMinor,allowanceDeductionMinor,fineMinor,totalDeductionMinor,adjustedSalaryMinor\r\n");
   for await (const row of MonthlyPayrollSummary.find(filter).sort({ employeeId: 1 }).cursor()) {
-    const t = row.totals; res.write([row.employeeId, row.month, row.status, t?.basicMonthlyMinor ?? 0, t?.allowanceMinor ?? 0,
-      t?.basicDeductionMinor ?? 0, t?.allowanceDeductionMinor ?? 0, t?.fineMinor ?? 0, t?.totalDeductionMinor ?? 0, t?.adjustedSalaryMinor ?? 0].join(",") + "\r\n");
+    const t = row.totals; res.write([row.employeeId, row.month, row.status, t?.basicMonthlyMinor, t?.allowanceMinor,
+      t?.basicDeductionMinor, t?.allowanceDeductionMinor, t?.fineMinor, t?.totalDeductionMinor, t?.adjustedSalaryMinor].join(",") + "\r\n");
   }
   res.end();
 });

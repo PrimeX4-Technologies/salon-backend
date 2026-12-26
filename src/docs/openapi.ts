@@ -72,6 +72,7 @@ const authRoutes: ApiRoute[] = [
     summary: "Change password for the authenticated user",
     bodySchema: "ChangePasswordInput",
   },
+  { method: "get", path: "/api/v1/auth/me/staff-access", tag: "Auth", summary: "Get own effective staff permissions and branch access", security: "staff" },
   { method: "get", path: "/api/v1/auth/me", tag: "Auth", summary: "Get current user" },
   {
     method: "post",
@@ -496,16 +497,16 @@ const payrollRoutes: ApiRoute[] = [
   { method: "put", path: "/api/v1/admin/payroll/policy", tag: "Payroll", summary: "PUT payroll policy", security: "admin", bodySchema: "PayrollPolicyInput" },
   { method: "get", path: "/api/v1/admin/payroll/employees/{employeeId}/compensation", tag: "Payroll", summary: "GET payroll employees/{employeeId}/compensation", security: "admin" },
   { method: "put", path: "/api/v1/admin/payroll/employees/{employeeId}/compensation", tag: "Payroll", summary: "PUT payroll employees/{employeeId}/compensation", security: "admin", bodySchema: "CompensationInput" },
-  { method: "get", path: "/api/v1/admin/payroll/monthly", tag: "Payroll", summary: "GET payroll monthly", security: "admin" },
-  { method: "get", path: "/api/v1/admin/payroll/monthly/{employeeId}", tag: "Payroll", summary: "GET payroll monthly/{employeeId}", security: "admin" },
-  { method: "get", path: "/api/v1/admin/payroll/deductions", tag: "Payroll", summary: "GET payroll deductions", security: "admin" },
+  { method: "get", path: "/api/v1/admin/payroll/monthly", tag: "Payroll", summary: "GET payroll monthly", security: "admin", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/admin/payroll/monthly/{employeeId}", tag: "Payroll", summary: "GET payroll monthly/{employeeId}", security: "admin", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/admin/payroll/deductions", tag: "Payroll", summary: "GET payroll deductions", security: "admin", query: ["month", "employeeId", "page", "limit"] },
   { method: "post", path: "/api/v1/admin/payroll/recalculate", tag: "Payroll", summary: "POST payroll recalculate", security: "admin", bodySchema: "PayrollRecalculateInput" },
   { method: "post", path: "/api/v1/admin/payroll/deductions/{id}/adjust", tag: "Payroll", summary: "POST payroll deductions/{id}/adjust", security: "admin", bodySchema: "PayrollAdjustmentInput" },
   { method: "post", path: "/api/v1/admin/payroll/monthly/finalize", tag: "Payroll", summary: "POST payroll monthly/finalize", security: "admin", bodySchema: "PayrollFinalizeInput" },
-  { method: "get", path: "/api/v1/admin/payroll/export", tag: "Payroll", summary: "GET payroll export", security: "admin" },
-  { method: "get", path: "/api/v1/employees/me/payroll/summary", tag: "Payroll", summary: "View own payroll summary", security: "employee" },
-  { method: "get", path: "/api/v1/employees/me/payroll/deductions", tag: "Payroll", summary: "View own payroll deductions", security: "employee" },
-  { method: "get", path: "/api/v1/employees/me/payroll/history", tag: "Payroll", summary: "View own payroll history", security: "employee" },
+  { method: "get", path: "/api/v1/admin/payroll/export", tag: "Payroll", summary: "GET payroll export", security: "admin", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/employees/me/payroll/summary", tag: "Payroll", summary: "View own payroll summary", security: "employee", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/employees/me/payroll/deductions", tag: "Payroll", summary: "View own payroll deductions", security: "employee", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/employees/me/payroll/history", tag: "Payroll", summary: "View own payroll history", security: "employee", query: ["month", "employeeId", "page", "limit"] },
 ];
 
 const routes = [
@@ -771,6 +772,20 @@ interface ResponseShape {
   key?: string;
 }
 
+const payrollContractDescription = (route: ApiRoute): string => {
+  const path = route.path;
+  if (path.endsWith("/history")) return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage), month descending. Omitted month returns all stored months; supplying month selects that historical month. No recalculation.";
+  if (path.endsWith("/deductions")) return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction days, ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.";
+  if (path.endsWith("/monthly") && route.method === "get") return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage), employeeId ascending. Reads persisted summaries only; empty data is valid. An uncalculated draft may omit totals/calculatedAt; no financial values are fabricated.";
+  if (path.endsWith("/summary") || path.endsWith("/monthly/{employeeId}")) return "Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state.";
+  if (path.endsWith("/finalize")) return "Requires employeeId, month and current expectedRevision. Only completed system-local months may finalize. Requires an existing calculated draft, unchanged source fingerprint, no totals.review blockers and enabled applicable policies. Stale revision/missing calculation/finalized record: 409 PAYROLL_REVISION_CONFLICT; changed sources, review blockers, disabled policy or unfinished month: 409. Recalculate and resolve reviews before retrying; finalized payroll cannot be adjusted or recalculated.";
+  if (path.endsWith("/adjust")) return "Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY and MID_MONTH_ALLOWANCE_CHANGE_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.";
+  if (path.endsWith("/policy")) return "Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.";
+  if (path.endsWith("/compensation")) return "GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional. Optional createdBy is omitted when absent.";
+  if (path.endsWith("/recalculate")) return "Requires employeeId and month. Returns a single calculated summary. Finalized records reject recalculation with 409 PAYROLL_FINALIZED; revisions and source reviews are preserved by the existing calculation engine.";
+  return "";
+};
+
 const responseShapeFor = (route: ApiRoute): ResponseShape => {
   const { path, method } = route;
   if (path.includes("/payroll/")) {
@@ -797,6 +812,7 @@ const responseShapeFor = (route: ApiRoute): ResponseShape => {
 
   if (["/health", "/healthz"].includes(path)) return { schema: "Health" };
   if (["/ready", "/readyz"].includes(path)) return { schema: "Readiness" };
+  if (path === "/api/v1/auth/me/staff-access") return { schema: "SelfStaffAccess" };
   if (path.startsWith("/api/v1/auth")) {
     if (["/api/v1/auth/register/customer", "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/refresh", "/api/v1/auth/password"].includes(path)) {
       return { schema: "AuthResult" };
@@ -1177,6 +1193,13 @@ for (const route of documentedRoutes) {
       .filter((parameter) => !route.path.includes("/attendance") || route.query?.includes(parameter.name))
       .map((parameter) => route.path.includes("/attendance") && attendanceQueryDescriptions[parameter.name]
         ? { ...parameter, description: attendanceQueryDescriptions[parameter.name] }
+        : route.path.includes("/payroll/") ? { ...parameter, description: parameter.name === "month"
+          ? (route.path.endsWith("/history") ? "Optional historical YYYY-MM; omitted returns all persisted months." : "Local calendar YYYY-MM, including historical months. Defaults to the current system-local month.")
+          : parameter.name === "employeeId"
+            ? (route.path.includes("/employees/me/") ? "Optional identity assertion: must equal the authenticated employee's ID; another employee is forbidden." : route.path.endsWith("/{employeeId}") ? "Legacy accepted query parameter; path employeeId determines identity." : "Optional exact employee filter, subject to full employee branch access.")
+            : route.path.endsWith("/export") || route.path.endsWith("/summary") || route.path.endsWith("/{employeeId}")
+              ? "Legacy accepted parameter; ignored by this non-paginated operation."
+              : parameter.description }
         : parameter),
     ...(idempotentOperations.has(key)
       ? [{ $ref: route.path.startsWith("/api/v1/employees/me/attendance/")
@@ -1225,7 +1248,7 @@ for (const route of documentedRoutes) {
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { schema: { type: "string", format: "binary" } },
     } };
   }
-  if (route.path === "/api/v1/admin/payroll/export") responses["200"] = { description: "Payroll CSV in integer minor units", headers: commonResponseHeaders(true), content: { "text/csv": { schema: { type: "string", format: "binary" } } } };
+  if (route.path === "/api/v1/admin/payroll/export") responses["200"] = { description: "UTF-8 CSV (text/csv; charset=utf-8), without JSON envelope, for every matching stored summary. Sorted by employeeId ascending; month and employeeId filters match the monthly list, branch scope enforced. Pagination is ignored. Columns: employeeId,month,status,basicMinor,allowanceMinor,basicDeductionMinor,allowanceDeductionMinor,fineMinor,totalDeductionMinor,adjustedSalaryMinor. Integer minor units; unavailable totals are empty cells, never invented zeroes.", headers: { ...commonResponseHeaders(true), "Content-Disposition": { schema: { type: "string" }, description: 'attachment; filename="payroll-YYYY-MM.csv"' }, "Cache-Control": { schema: { type: "string" }, description: "private, no-store" } }, content: { "text/csv": { schema: { type: "string", format: "binary" } } } };
   if (route.path === "/ready" || route.path === "/readyz") {
     responses["503"] = {
       description: "One or more required dependencies are not ready.",
@@ -1251,7 +1274,8 @@ for (const route of documentedRoutes) {
   const operation = {
     tags: [route.tag],
     summary: route.summary,
-    ...(payrollPermissionFor(route) ? { description: `Requires the \`${payrollPermissionFor(route)}\` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.` } : {}),
+    ...(payrollPermissionFor(route) ? { description: `Requires the \`${payrollPermissionFor(route)}\` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. ${payrollContractDescription(route)}` } : {}),
+    ...(route.path === "/api/v1/auth/me/staff-access" ? { description: "Authenticated admin/employee self-access only; no granular staff-management permission required. Returns {success:true,data:{access:StaffAccess|null}}. Only the caller's active access record is returned; missing, invited, suspended or revoked access returns null (no effective grants). Does not accept a target user. Customer roles are forbidden." } : {}),
     ...(attendancePermissionFor(route) ? { description: `Requires the \`${attendancePermissionFor(route)}\` staff permission and access to the requested branch.` } : {}),
     operationId: `${route.method}_${route.path
       .replace(/^\/api\/v1\//, "")

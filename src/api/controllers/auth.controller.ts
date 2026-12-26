@@ -20,6 +20,13 @@ import type {
 } from "../../validation/auth.schemas.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { catchAsync } from "../../utils/catchAsync.js";
+import StaffAccess from "../../models/access/StaffAccess.js";
+
+export const getMyStaffAccess = catchAsync(async (req, res) => {
+  const access = await StaffAccess.findOne({ userId: requireAuth(req).userId, status: "active" })
+    .select("-__v").lean();
+  res.json({ success: true, data: { access } });
+});
 
 const authCookieOptions: CookieOptions = {
   httpOnly: true,

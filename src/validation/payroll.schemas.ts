@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isValidLocalDate } from "../models/core/shared.js";
 import { objectIdSchema } from "./common.schemas.js";
 const money = z.number().int().min(0).max(1_000_000_000_000);
-const date = z.string().refine(isValidLocalDate, "Use a real YYYY-MM-DD date");
+const date = z.string().refine(isValidLocalDate, "Use a real YYYY-MM-DD date").describe("Real local calendar date in YYYY-MM-DD format; invalid dates are rejected");
 const percent = z.number().int().min(0).max(10000);
 export const compensationSchema = z.object({ effectiveFrom: date, basicMonthlyMinor: money,
   attendanceAllowanceMinor: money.optional(), deductionEligible: z.boolean() }).strict();
@@ -26,9 +26,9 @@ export const payrollQuerySchema = z.object({ month: z.string().regex(/^\d{4}-(0[
   employeeId: objectIdSchema.optional(), page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25) }).strict();
 export const recalculateSchema = z.object({ employeeId: objectIdSchema, month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).strict();
-export const finalizeSchema = recalculateSchema.extend({ expectedRevision: z.number().int().min(0) });
+export const finalizeSchema = recalculateSchema.extend({ expectedRevision: z.number().int().min(0).describe("Current calculated draft summary revision; stale or finalized records return 409 PAYROLL_REVISION_CONFLICT") });
 export const adjustmentSchema = z.object({ basicMinor: money, allowanceMinor: money, fineMinor: money,
-  reason: z.string().trim().min(3).max(1000), expectedRevision: z.number().int().min(0) }).strict();
+  reason: z.string().trim().min(3).max(1000), expectedRevision: z.number().int().min(0).describe("Current calculated draft summary revision; stale or finalized records return 409 PAYROLL_REVISION_CONFLICT") }).strict();
 export type PayrollPolicy = z.infer<typeof policySchema>;
 export type Compensation = z.infer<typeof compensationSchema>;
 export type PayrollQuery = z.infer<typeof payrollQuerySchema>;

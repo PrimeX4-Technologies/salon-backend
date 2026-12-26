@@ -556,7 +556,7 @@
           "Payroll"
         ],
         "summary": "GET payroll policy",
-        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.",
         "operationId": "get_admin_payroll_policy",
         "security": [
           {
@@ -812,7 +812,7 @@
           "Payroll"
         ],
         "summary": "PUT payroll policy",
-        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.",
         "operationId": "put_admin_payroll_policy",
         "security": [
           {
@@ -1125,7 +1125,7 @@
           "Payroll"
         ],
         "summary": "GET payroll employees/{employeeId}/compensation",
-        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional. Optional createdBy is omitted when absent.",
         "operationId": "get_admin_payroll_employees_employeeId_compensation",
         "security": [
           {
@@ -1390,7 +1390,7 @@
           "Payroll"
         ],
         "summary": "PUT payroll employees/{employeeId}/compensation",
-        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional. Optional createdBy is omitted when absent.",
         "operationId": "put_admin_payroll_employees_employeeId_compensation",
         "security": [
           {
@@ -1712,7 +1712,7 @@
           "Payroll"
         ],
         "summary": "GET payroll monthly",
-        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage), employeeId ascending. Reads persisted summaries only; empty data is valid. An uncalculated draft may omit totals/calculatedAt; no financial values are fabricated.",
         "operationId": "get_admin_payroll_monthly",
         "security": [
           {
@@ -1722,6 +1722,50 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            },
+            "description": "Local calendar YYYY-MM, including historical months. Defaults to the current system-local month."
+          },
+          {
+            "name": "employeeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            },
+            "description": "Optional exact employee filter, subject to full employee branch access."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "One-based page number.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page; maximum 100.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           }
         ],
         "responses": {
@@ -1751,12 +1795,28 @@
                       "const": true
                     },
                     "data": {
-                      "$ref": "#/components/schemas/MonthlyPayrollSummary"
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MonthlyPayrollSummary"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "required": [
+                        "pagination"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "success",
-                    "data"
+                    "data",
+                    "meta"
                   ],
                   "additionalProperties": false
                 }
@@ -1967,7 +2027,7 @@
           "Payroll"
         ],
         "summary": "GET payroll monthly/{employeeId}",
-        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state.",
         "operationId": "get_admin_payroll_monthly_employeeId",
         "security": [
           {
@@ -1985,6 +2045,50 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-fA-F0-9]{24}$"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            },
+            "description": "Local calendar YYYY-MM, including historical months. Defaults to the current system-local month."
+          },
+          {
+            "name": "employeeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            },
+            "description": "Legacy accepted query parameter; path employeeId determines identity."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Legacy accepted parameter; ignored by this non-paginated operation.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Legacy accepted parameter; ignored by this non-paginated operation.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
             }
           }
         ],
@@ -2231,7 +2335,7 @@
           "Payroll"
         ],
         "summary": "GET payroll deductions",
-        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction days, ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.",
         "operationId": "get_admin_payroll_deductions",
         "security": [
           {
@@ -2241,6 +2345,50 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            },
+            "description": "Local calendar YYYY-MM, including historical months. Defaults to the current system-local month."
+          },
+          {
+            "name": "employeeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            },
+            "description": "Optional exact employee filter, subject to full employee branch access."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "One-based page number.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page; maximum 100.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           }
         ],
         "responses": {
@@ -2270,12 +2418,28 @@
                       "const": true
                     },
                     "data": {
-                      "$ref": "#/components/schemas/EmployeeDeduction"
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmployeeDeduction"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "required": [
+                        "pagination"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "success",
-                    "data"
+                    "data",
+                    "meta"
                   ],
                   "additionalProperties": false
                 }
@@ -2486,7 +2650,7 @@
           "Payroll"
         ],
         "summary": "POST payroll recalculate",
-        "description": "Requires the `manage_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `manage_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires employeeId and month. Returns a single calculated summary. Finalized records reject recalculation with 409 PAYROLL_FINALIZED; revisions and source reviews are preserved by the existing calculation engine.",
         "operationId": "post_admin_payroll_recalculate",
         "security": [
           {
@@ -2799,7 +2963,7 @@
           "Payroll"
         ],
         "summary": "POST payroll deductions/{id}/adjust",
-        "description": "Requires the `adjust_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `adjust_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY and MID_MONTH_ALLOWANCE_CHANGE_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.",
         "operationId": "post_admin_payroll_deductions_id_adjust",
         "security": [
           {
@@ -3121,7 +3285,7 @@
           "Payroll"
         ],
         "summary": "POST payroll monthly/finalize",
-        "description": "Requires the `finalize_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `finalize_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires employeeId, month and current expectedRevision. Only completed system-local months may finalize. Requires an existing calculated draft, unchanged source fingerprint, no totals.review blockers and enabled applicable policies. Stale revision/missing calculation/finalized record: 409 PAYROLL_REVISION_CONFLICT; changed sources, review blockers, disabled policy or unfinished month: 409. Recalculate and resolve reviews before retrying; finalized payroll cannot be adjusted or recalculated.",
         "operationId": "post_admin_payroll_monthly_finalize",
         "security": [
           {
@@ -3434,7 +3598,7 @@
           "Payroll"
         ],
         "summary": "GET payroll export",
-        "description": "Requires the `export_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `export_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. ",
         "operationId": "get_admin_payroll_export",
         "security": [
           {
@@ -3444,11 +3608,55 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            },
+            "description": "Local calendar YYYY-MM, including historical months. Defaults to the current system-local month."
+          },
+          {
+            "name": "employeeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            },
+            "description": "Optional exact employee filter, subject to full employee branch access."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Legacy accepted parameter; ignored by this non-paginated operation.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Legacy accepted parameter; ignored by this non-paginated operation.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Payroll CSV in integer minor units",
+            "description": "UTF-8 CSV (text/csv; charset=utf-8), without JSON envelope, for every matching stored summary. Sorted by employeeId ascending; month and employeeId filters match the monthly list, branch scope enforced. Pagination is ignored. Columns: employeeId,month,status,basicMinor,allowanceMinor,basicDeductionMinor,allowanceDeductionMinor,fineMinor,totalDeductionMinor,adjustedSalaryMinor. Integer minor units; unavailable totals are empty cells, never invented zeroes.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -3461,6 +3669,18 @@
               },
               "RateLimit-Reset": {
                 "$ref": "#/components/headers/RateLimitReset"
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment; filename=\"payroll-YYYY-MM.csv\""
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "private, no-store"
               }
             },
             "content": {
@@ -3676,7 +3896,7 @@
           "Payroll"
         ],
         "summary": "View own payroll summary",
-        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state.",
         "operationId": "get_employees_me_payroll_summary",
         "security": [
           {
@@ -3686,6 +3906,50 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            },
+            "description": "Local calendar YYYY-MM, including historical months. Defaults to the current system-local month."
+          },
+          {
+            "name": "employeeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            },
+            "description": "Optional identity assertion: must equal the authenticated employee's ID; another employee is forbidden."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Legacy accepted parameter; ignored by this non-paginated operation.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Legacy accepted parameter; ignored by this non-paginated operation.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           }
         ],
         "responses": {
@@ -3931,7 +4195,7 @@
           "Payroll"
         ],
         "summary": "View own payroll deductions",
-        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction days, ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.",
         "operationId": "get_employees_me_payroll_deductions",
         "security": [
           {
@@ -3941,6 +4205,50 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            },
+            "description": "Local calendar YYYY-MM, including historical months. Defaults to the current system-local month."
+          },
+          {
+            "name": "employeeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            },
+            "description": "Optional identity assertion: must equal the authenticated employee's ID; another employee is forbidden."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "One-based page number.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page; maximum 100.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           }
         ],
         "responses": {
@@ -3970,12 +4278,28 @@
                       "const": true
                     },
                     "data": {
-                      "$ref": "#/components/schemas/EmployeeDeduction"
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmployeeDeduction"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "required": [
+                        "pagination"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "success",
-                    "data"
+                    "data",
+                    "meta"
                   ],
                   "additionalProperties": false
                 }
@@ -4186,7 +4510,7 @@
           "Payroll"
         ],
         "summary": "View own payroll history",
-        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.",
+        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage), month descending. Omitted month returns all stored months; supplying month selects that historical month. No recalculation.",
         "operationId": "get_employees_me_payroll_history",
         "security": [
           {
@@ -4196,6 +4520,50 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            },
+            "description": "Optional historical YYYY-MM; omitted returns all persisted months."
+          },
+          {
+            "name": "employeeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            },
+            "description": "Optional identity assertion: must equal the authenticated employee's ID; another employee is forbidden."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "One-based page number.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page; maximum 100.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           }
         ],
         "responses": {
@@ -4225,12 +4593,28 @@
                       "const": true
                     },
                     "data": {
-                      "$ref": "#/components/schemas/MonthlyPayrollSummary"
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MonthlyPayrollSummary"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "required": [
+                        "pagination"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "success",
-                    "data"
+                    "data",
+                    "meta"
                   ],
                   "additionalProperties": false
                 }
@@ -6171,6 +6555,261 @@
           },
           "415": {
             "description": "Request media type, charset, or encoding is unsupported",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal server error",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MongoDB, Redis, provider, configuration, or request-protection dependency unavailable",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me/staff-access": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get own effective staff permissions and branch access",
+        "description": "Authenticated admin/employee self-access only; no granular staff-management permission required. Returns {success:true,data:{access:StaffAccess|null}}. Only the caller's active access record is returned; missing, invited, suspended or revoked access returns null (no effective grants). Does not accept a target user. Customer roles are forbidden.",
+        "operationId": "get_auth_me_staff_access",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SelfStaffAccess"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, validation failure, or missing idempotency key",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or token invalid",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, permission, CSRF, or branch access denied",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Route or resource not found",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, stale-version, state, idempotency, or booking conflict",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -73563,7 +74202,8 @@
         "type": "object",
         "properties": {
           "effectiveFrom": {
-            "type": "string"
+            "type": "string",
+            "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
           },
           "enabled": {
             "type": "boolean"
@@ -73692,7 +74332,8 @@
         "type": "object",
         "properties": {
           "effectiveFrom": {
-            "type": "string"
+            "type": "string",
+            "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
           },
           "basicMonthlyMinor": {
             "type": "integer",
@@ -73773,7 +74414,8 @@
           "expectedRevision": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Current calculated draft summary revision; stale or finalized records return 409 PAYROLL_REVISION_CONFLICT"
           }
         },
         "required": [
@@ -73809,7 +74451,8 @@
           "expectedRevision": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Current calculated draft summary revision; stale or finalized records return 409 PAYROLL_REVISION_CONFLICT"
           }
         },
         "required": [
@@ -80310,7 +80953,8 @@
             "type": "object",
             "properties": {
               "effectiveFrom": {
-                "type": "string"
+                "type": "string",
+                "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
               },
               "basicMonthlyMinor": {
                 "type": "integer",
@@ -80626,7 +81270,8 @@
             "type": "object",
             "properties": {
               "effectiveFrom": {
-                "type": "string"
+                "type": "string",
+                "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
               },
               "basicMonthlyMinor": {
                 "type": "integer",
@@ -86210,18 +86855,26 @@
             "items": {
               "type": "string",
               "enum": [
+                "view_payroll",
+                "manage_payroll",
+                "manage_payroll_policy",
+                "manage_compensation",
+                "adjust_payroll",
+                "finalize_payroll",
+                "export_payroll",
+                "view_own_payroll",
                 "manage_business",
-                "manage_settings",
                 "manage_branches",
-                "manage_catalog",
-                "view_customers",
-                "manage_customers",
                 "manage_staff",
+                "manage_catalog",
                 "manage_schedules",
                 "manage_bookings",
+                "view_customers",
+                "manage_customers",
                 "view_booking_payments",
                 "manage_notifications",
                 "manage_integrations",
+                "manage_settings",
                 "view_own_attendance",
                 "manage_attendance",
                 "approve_attendance",
@@ -89270,6 +89923,40 @@
         ],
         "additionalProperties": false
       },
+      "ActiveStaffAccess": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StaffAccess"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "active"
+              }
+            }
+          }
+        ]
+      },
+      "SelfStaffAccess": {
+        "type": "object",
+        "properties": {
+          "access": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveStaffAccess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "access"
+        ],
+        "additionalProperties": false
+      },
       "PayrollPolicy": {
         "type": "object",
         "properties": {
@@ -89277,6 +89964,9 @@
             "type": "string",
             "pattern": "^[a-fA-F0-9]{24}$",
             "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "singletonKey": {
+            "type": "string"
           },
           "version": {
             "type": "integer"
@@ -89290,7 +89980,8 @@
             "type": "object",
             "properties": {
               "effectiveFrom": {
-                "type": "string"
+                "type": "string",
+                "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
               },
               "enabled": {
                 "type": "boolean"
@@ -89414,19 +90105,43 @@
               "lateTiers"
             ],
             "additionalProperties": false
+          },
+          "createdBy": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
+          "_id",
+          "singletonKey",
           "version",
           "effectiveFrom",
-          "rules"
-        ]
+          "rules",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true
       },
       "EmployeeCompensation": {
         "type": "object",
         "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
           "effectiveFrom": {
-            "type": "string"
+            "type": "string",
+            "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
           },
           "basicMonthlyMinor": {
             "type": "integer",
@@ -89448,12 +90163,30 @@
           },
           "version": {
             "type": "integer"
+          },
+          "createdBy": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
+          "_id",
+          "employeeId",
+          "version",
           "effectiveFrom",
           "basicMonthlyMinor",
-          "deductionEligible"
+          "deductionEligible",
+          "createdAt",
+          "updatedAt"
         ],
         "additionalProperties": true
       },
@@ -89471,6 +90204,10 @@
             "example": "66a8f2d4e32ca95652a73f11"
           },
           "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "key": {
             "type": "string"
           },
           "date": {
@@ -89515,6 +90252,9 @@
           "allowanceAfterMinor": {
             "type": "integer"
           },
+          "revision": {
+            "type": "integer"
+          },
           "delayMinutes": {
             "type": "number"
           },
@@ -89533,14 +90273,12 @@
           "excuseUsed": {
             "type": "boolean"
           },
-          "revision": {
-            "type": "integer"
-          },
           "policySnapshot": {
             "type": "object",
             "properties": {
               "effectiveFrom": {
-                "type": "string"
+                "type": "string",
+                "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
               },
               "enabled": {
                 "type": "boolean"
@@ -89663,13 +90401,15 @@
               "halfDayAdditionalFine",
               "lateTiers"
             ],
-            "additionalProperties": false
+            "additionalProperties": true,
+            "description": "Rules actually used by the engine, including its disabled fallback when no effective policy exists; not proof of a persisted policy record."
           },
           "salarySnapshot": {
             "type": "object",
             "properties": {
               "effectiveFrom": {
-                "type": "string"
+                "type": "string",
+                "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
               },
               "basicMonthlyMinor": {
                 "type": "integer",
@@ -89690,19 +90430,125 @@
               "basicMonthlyMinor",
               "deductionEligible"
             ],
-            "additionalProperties": false
+            "additionalProperties": true,
+            "description": "Compensation actually used by the engine. MISSING_COMPENSATION review identifies the existing fallback (zero basic salary, deductionEligible false); metadata is present only for persisted compensation."
+          },
+          "adjustment": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "actorUserId": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "stale": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "reason",
+              "actorUserId",
+              "at"
+            ],
+            "additionalProperties": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
+          "_id",
           "employeeId",
           "month",
+          "key",
           "date",
           "kind",
+          "sourceIds",
+          "review",
+          "approvalStatus",
+          "revision",
           "basicMinor",
           "allowanceMinor",
           "fineMinor",
-          "review"
-        ]
+          "allowanceBeforeMinor",
+          "allowanceAfterMinor",
+          "delayMinutes",
+          "graceMinutes",
+          "scheduledMinutes",
+          "paidMinutes",
+          "unpaidMinutes",
+          "excuseUsed",
+          "policySnapshot",
+          "salarySnapshot",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true
+      },
+      "PayrollTotals": {
+        "type": "object",
+        "properties": {
+          "review": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "basicMonthlyMinor": {
+            "type": "integer"
+          },
+          "allowanceMinor": {
+            "type": "integer"
+          },
+          "basicDeductionMinor": {
+            "type": "integer"
+          },
+          "allowanceDeductionMinor": {
+            "type": "integer"
+          },
+          "fineMinor": {
+            "type": "integer"
+          },
+          "totalDeductionMinor": {
+            "type": "integer"
+          },
+          "remainingAllowanceMinor": {
+            "type": "integer"
+          },
+          "adjustedSalaryMinor": {
+            "type": "integer"
+          },
+          "lateExcusesUsed": {
+            "type": "integer"
+          },
+          "lateExcusesRemaining": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "review",
+          "basicMonthlyMinor",
+          "allowanceMinor",
+          "basicDeductionMinor",
+          "allowanceDeductionMinor",
+          "fineMinor",
+          "totalDeductionMinor",
+          "remainingAllowanceMinor",
+          "adjustedSalaryMinor",
+          "lateExcusesUsed",
+          "lateExcusesRemaining"
+        ],
+        "additionalProperties": false
       },
       "MonthlyPayrollSummary": {
         "type": "object",
@@ -89718,7 +90564,8 @@
             "example": "66a8f2d4e32ca95652a73f11"
           },
           "month": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
           },
           "status": {
             "type": "string",
@@ -89743,46 +90590,11 @@
             "pattern": "^[a-fA-F0-9]{24}$",
             "example": "66a8f2d4e32ca95652a73f11"
           },
+          "sourceFingerprint": {
+            "type": "string"
+          },
           "totals": {
-            "type": "object",
-            "properties": {
-              "review": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "basicMonthlyMinor": {
-                "type": "integer"
-              },
-              "allowanceMinor": {
-                "type": "integer"
-              },
-              "basicDeductionMinor": {
-                "type": "integer"
-              },
-              "allowanceDeductionMinor": {
-                "type": "integer"
-              },
-              "fineMinor": {
-                "type": "integer"
-              },
-              "totalDeductionMinor": {
-                "type": "integer"
-              },
-              "remainingAllowanceMinor": {
-                "type": "integer"
-              },
-              "adjustedSalaryMinor": {
-                "type": "integer"
-              },
-              "lateExcusesUsed": {
-                "type": "integer"
-              },
-              "lateExcusesRemaining": {
-                "type": "integer"
-              }
-            }
+            "$ref": "#/components/schemas/PayrollTotals"
           },
           "policySnapshots": {
             "type": "array",
@@ -89795,13 +90607,83 @@
             "items": {
               "$ref": "#/components/schemas/EmployeeCompensation"
             }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
+          "_id",
           "employeeId",
           "month",
           "status",
-          "revision"
+          "revision",
+          "policySnapshots",
+          "salarySnapshots",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true,
+        "description": "Persisted summary. Calculated records require totals and calculatedAt. Uncalculated drafts omit both; never null or fabricated totals. Finalized records require finalizedAt. finalizedBy is omitted if no actor was supplied. Snapshot arrays can be empty when source data is missing; totals.review and ledger review describe missing sources.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "draft"
+              },
+              "totals": {
+                "$ref": "#/components/schemas/PayrollTotals"
+              },
+              "calculatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "totals",
+              "calculatedAt"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "finalized"
+              },
+              "totals": {
+                "$ref": "#/components/schemas/PayrollTotals"
+              },
+              "calculatedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "finalizedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "totals",
+              "calculatedAt",
+              "finalizedAt"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "draft"
+              },
+              "totals": false,
+              "calculatedAt": false
+            }
+          }
         ]
       },
       "Health": {
