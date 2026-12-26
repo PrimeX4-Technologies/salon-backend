@@ -1,3 +1,4 @@
+import { adminPayrollRouter, employeePayrollRouter } from "./payroll.routes.js";
 import { Router } from "express";
 
 import authRouter from "./auth.routes.js";
@@ -41,6 +42,8 @@ import {
 const router = Router();
 
 router.use("/auth", authRouter);
+router.use("/admin/payroll", adminPayrollRouter);
+router.use("/employees/me/payroll", employeePayrollRouter);
 router.use("/employees/me/attendance", employeeAttendanceRouter);
 router.use("/admin/attendance", adminAttendanceRouter);
 router.use(

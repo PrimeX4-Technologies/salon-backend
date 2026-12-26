@@ -1,3 +1,5 @@
+import { appendCompensation } from "./payroll.service.js";
+import { invalidatePayroll } from "./payroll-invalidation.js";
 import { Types, type ClientSession } from "mongoose";
 
 import Employee, { type IEmployee } from "../models/staff/Employee.js";
@@ -242,6 +244,7 @@ class EmployeeService {
     if (input.access) {
       assertEmployeeAccessStatus(input.status, input.access.status);
     }
+    if (input.compensation && !scope.permissions.includes("manage_compensation")) throw ApiError.forbidden("Compensation permission is required");
     const branchIds = uniqueObjectIds(input.branchIds);
     if (!scope.allBranches && branchIds.length === 0) {
       throw ApiError.forbidden(
@@ -255,6 +258,7 @@ class EmployeeService {
       branchIds,
       async (guard) =>
         withTransaction(async (session) => {
+          if (input.compensation && !session.inTransaction()) throw ApiError.conflict("Compensation requires MongoDB transactions");
           await this.assertEmployeeReferences(
             branchIds,
             optionalObjectId(input.levelId),
@@ -283,6 +287,8 @@ class EmployeeService {
             sanitizeEmployeeCreateInput(input, userId),
             session,
           );
+
+          if (input.compensation) await appendCompensation(employee._id, input.compensation, context, session);
 
           if (userId) {
             const access = input.access ?? {
@@ -435,7 +441,12 @@ class EmployeeService {
           employee.terminationDate,
           "Termination date must be after hire date",
         );
+        if (input.compensation) {
+          if (!scope.permissions.includes("manage_compensation")) throw ApiError.forbidden("Compensation permission is required");
+          await appendCompensation(employee._id, input.compensation, context, session);
+        }
         await employee.save({ session });
+        await invalidatePayroll(employee._id, session);
 
         if (employee.userId && input.status !== undefined) {
           await this.applyAccountStatusForEmployee(

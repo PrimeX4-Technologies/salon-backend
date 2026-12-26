@@ -1,3 +1,4 @@
+import { invalidatePayroll } from "./payroll-invalidation.js";
 import { Types, type ClientSession, type QueryFilter } from "mongoose";
 
 import type {
@@ -342,6 +343,7 @@ export const createEmployeeSchedule = async (
       });
       await assertNoActiveScheduleOverlap(schedule, undefined, session);
       await schedule.save({ session });
+            await invalidatePayroll(schedule.employeeId, session);
       await recordAudit(
         {
           context,
@@ -394,6 +396,7 @@ export const updateEmployeeSchedule = async (
       });
       await assertNoActiveScheduleOverlap(schedule, scheduleId, session);
       await schedule.save({ session });
+            await invalidatePayroll(schedule.employeeId, session);
       await recordAudit(
         {
           context,
@@ -425,6 +428,7 @@ export const archiveEmployeeSchedule = async (
       if (schedule.status === "archived") return;
       schedule.status = "archived";
       await schedule.save({ session });
+            await invalidatePayroll(schedule.employeeId, session);
       await recordAudit(
         {
           context,
@@ -600,6 +604,7 @@ export const requestMyTimeOff = async (
               requestedByUserId: objectId(userId),
             });
             await timeOff.save({ session });
+            await invalidatePayroll(timeOff.employeeId, session);
             await recordAudit(
               {
                 context,
@@ -669,6 +674,7 @@ export const cancelMyTimeOff = async (
             }
             timeOff.status = "cancelled";
             await timeOff.save({ session });
+            await invalidatePayroll(timeOff.employeeId, session);
             await recordAudit(
               {
                 context,
@@ -856,6 +862,7 @@ const decideTimeOff = async (
                 : undefined;
             }
             await timeOff.save({ session });
+            await invalidatePayroll(timeOff.employeeId, session);
             await recordAudit(
               {
                 context,
@@ -1105,6 +1112,7 @@ export const createCalendarBlock = async (
               : undefined,
           });
           await block.save({ session });
+          await invalidatePayroll(undefined, session);
           await recordAudit(
             {
               context,
@@ -1167,6 +1175,7 @@ export const updateCalendarBlock = (
         );
       }
       await block.save({ session });
+          await invalidatePayroll(undefined, session);
       await recordAudit(
         {
           context,
@@ -1201,6 +1210,7 @@ export const cancelCalendarBlock = (
         if (block.status === "cancelled") return;
         block.status = "cancelled";
         await block.save({ session });
+          await invalidatePayroll(undefined, session);
         await recordAudit(
           {
             context,

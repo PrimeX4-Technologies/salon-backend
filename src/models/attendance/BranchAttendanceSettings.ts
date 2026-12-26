@@ -33,7 +33,7 @@ const schema = new Schema<IBranchAttendanceSettings>({
   requireAdminApproval: { type: Boolean, default: false },
   maxApprovedDevices: { type: Number, default: 2, min: 1, max: 10 },
   earlyCheckInMinutes: { type: Number, default: 60, min: 0, max: 240 },
-  lateGraceMinutes: { type: Number, default: 10, min: 0, max: 120 },
+  lateGraceMinutes: { type: Number, default: 15, min: 0, max: 120 },
   checkoutGraceMinutes: { type: Number, default: 10, min: 0, max: 120 },
   overtimeAfterMinutes: { type: Number, default: 15, min: 0, max: 240 },
   holidayDates: { type: [String], default: [] },

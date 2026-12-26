@@ -491,7 +491,25 @@ const galleryRoutes: ApiRoute[] = [
   { method: "delete", path: "/api/v1/admin/gallery/{imageId}", tag: "Gallery Admin", summary: "Delete a gallery image", security: "admin" },
 ];
 
+const payrollRoutes: ApiRoute[] = [
+  { method: "get", path: "/api/v1/admin/payroll/policy", tag: "Payroll", summary: "GET payroll policy", security: "admin" },
+  { method: "put", path: "/api/v1/admin/payroll/policy", tag: "Payroll", summary: "PUT payroll policy", security: "admin", bodySchema: "PayrollPolicyInput" },
+  { method: "get", path: "/api/v1/admin/payroll/employees/{employeeId}/compensation", tag: "Payroll", summary: "GET payroll employees/{employeeId}/compensation", security: "admin" },
+  { method: "put", path: "/api/v1/admin/payroll/employees/{employeeId}/compensation", tag: "Payroll", summary: "PUT payroll employees/{employeeId}/compensation", security: "admin", bodySchema: "CompensationInput" },
+  { method: "get", path: "/api/v1/admin/payroll/monthly", tag: "Payroll", summary: "GET payroll monthly", security: "admin" },
+  { method: "get", path: "/api/v1/admin/payroll/monthly/{employeeId}", tag: "Payroll", summary: "GET payroll monthly/{employeeId}", security: "admin" },
+  { method: "get", path: "/api/v1/admin/payroll/deductions", tag: "Payroll", summary: "GET payroll deductions", security: "admin" },
+  { method: "post", path: "/api/v1/admin/payroll/recalculate", tag: "Payroll", summary: "POST payroll recalculate", security: "admin", bodySchema: "PayrollRecalculateInput" },
+  { method: "post", path: "/api/v1/admin/payroll/deductions/{id}/adjust", tag: "Payroll", summary: "POST payroll deductions/{id}/adjust", security: "admin", bodySchema: "PayrollAdjustmentInput" },
+  { method: "post", path: "/api/v1/admin/payroll/monthly/finalize", tag: "Payroll", summary: "POST payroll monthly/finalize", security: "admin", bodySchema: "PayrollFinalizeInput" },
+  { method: "get", path: "/api/v1/admin/payroll/export", tag: "Payroll", summary: "GET payroll export", security: "admin" },
+  { method: "get", path: "/api/v1/employees/me/payroll/summary", tag: "Payroll", summary: "View own payroll summary", security: "employee" },
+  { method: "get", path: "/api/v1/employees/me/payroll/deductions", tag: "Payroll", summary: "View own payroll deductions", security: "employee" },
+  { method: "get", path: "/api/v1/employees/me/payroll/history", tag: "Payroll", summary: "View own payroll history", security: "employee" },
+];
+
 const routes = [
+  ...payrollRoutes,
   ...authRoutes,
   ...publicRoutes,
   ...customerRoutes,
@@ -600,6 +618,14 @@ const bodySchemaByOperation: Partial<Record<OperationKey, InputSchemaName>> = {
 };
 
 const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
+  "/api/v1/admin/payroll/monthly": "PayrollQuery",
+  "/api/v1/admin/payroll/monthly/{employeeId}": "PayrollQuery",
+  "/api/v1/admin/payroll/deductions": "PayrollQuery",
+  "/api/v1/admin/payroll/export": "PayrollQuery",
+  "/api/v1/employees/me/payroll/summary": "PayrollQuery",
+  "/api/v1/employees/me/payroll/deductions": "PayrollQuery",
+  "/api/v1/employees/me/payroll/history": "PayrollQuery",
+
   "/api/v1/public/gallery": "PublicGalleryListQuery",
   "/api/v1/admin/gallery": "AdminGalleryListQuery",
   "/api/v1/employees/me/attendance/history": "AttendanceListQuery",
@@ -654,6 +680,7 @@ const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
 };
 
 const paginatedQuerySchemas = new Set<InputSchemaName>([
+  "PayrollQuery",
   "PublicGalleryListQuery",
   "AdminGalleryListQuery",
   "AttendanceListQuery",
@@ -714,6 +741,8 @@ const idempotentOperations = new Set<OperationKey>([
 ]);
 
 const unpaginatedArrayOperations = new Set<OperationKey>([
+  "get /api/v1/admin/payroll/policy",
+  "get /api/v1/admin/payroll/employees/{employeeId}/compensation",
   "post /api/v1/admin/gallery/bulk",
   "get /api/v1/employees/me/attendance/devices",
   "get /api/v1/employees/{employeeId}/skills",
@@ -744,6 +773,12 @@ interface ResponseShape {
 
 const responseShapeFor = (route: ApiRoute): ResponseShape => {
   const { path, method } = route;
+  if (path.includes("/payroll/")) {
+    if (path.endsWith("/policy")) return { schema: "PayrollPolicy" };
+    if (path.endsWith("/compensation")) return { schema: "EmployeeCompensation" };
+    if (path.endsWith("/deductions") || path.endsWith("/adjust")) return { schema: "EmployeeDeduction" };
+    return { schema: "MonthlyPayrollSummary" };
+  }
 
   if (path.startsWith("/api/v1/public/gallery") || path.startsWith("/api/v1/admin/gallery")) {
     return { schema: "GalleryImage" };
@@ -1085,6 +1120,18 @@ const systemRoutes: ApiRoute[] = [
 
 const documentedRoutes = [...systemRoutes, ...routes];
 
+const payrollPermissionFor = (route: ApiRoute): string | undefined => {
+  if (route.path.startsWith("/api/v1/employees/me/payroll/")) return "view_own_payroll";
+  if (!route.path.startsWith("/api/v1/admin/payroll/")) return undefined;
+  if (route.path.endsWith("/policy")) return "manage_payroll_policy";
+  if (route.path.endsWith("/compensation")) return "manage_compensation";
+  if (route.path.endsWith("/adjust")) return "adjust_payroll";
+  if (route.path.endsWith("/finalize")) return "finalize_payroll";
+  if (route.path.endsWith("/recalculate")) return "manage_payroll";
+  if (route.path.endsWith("/export")) return "export_payroll";
+  return "view_payroll";
+};
+
 const attendancePermissionFor = (route: ApiRoute): string | undefined => {
   if (route.path.startsWith("/api/v1/employees/me/attendance/")) return "view_own_attendance";
   if (!route.path.startsWith("/api/v1/admin/attendance")) return undefined;
@@ -1112,7 +1159,7 @@ for (const route of documentedRoutes) {
   const bodySchemaName = resolveBodySchema(route);
   const requestBody = requestBodyFor(route, bodySchemaName);
   const paginated = querySchemaName
-    ? paginatedQuerySchemas.has(querySchemaName) && !route.path.endsWith("/statistics") && !route.path.endsWith("/export")
+    ? paginatedQuerySchemas.has(querySchemaName) && !route.path.endsWith("/statistics") && !route.path.endsWith("/export") && !route.path.endsWith("/summary") && !route.path.endsWith("/monthly/{employeeId}")
     : false;
   const arrayResponse = unpaginatedArrayOperations.has(key);
   const noContent = noContentOperations.has(key);
@@ -1178,6 +1225,7 @@ for (const route of documentedRoutes) {
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { schema: { type: "string", format: "binary" } },
     } };
   }
+  if (route.path === "/api/v1/admin/payroll/export") responses["200"] = { description: "Payroll CSV in integer minor units", headers: commonResponseHeaders(true), content: { "text/csv": { schema: { type: "string", format: "binary" } } } };
   if (route.path === "/ready" || route.path === "/readyz") {
     responses["503"] = {
       description: "One or more required dependencies are not ready.",
@@ -1203,6 +1251,7 @@ for (const route of documentedRoutes) {
   const operation = {
     tags: [route.tag],
     summary: route.summary,
+    ...(payrollPermissionFor(route) ? { description: `Requires the \`${payrollPermissionFor(route)}\` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization.` } : {}),
     ...(attendancePermissionFor(route) ? { description: `Requires the \`${attendancePermissionFor(route)}\` staff permission and access to the requested branch.` } : {}),
     operationId: `${route.method}_${route.path
       .replace(/^\/api\/v1\//, "")
@@ -1257,6 +1306,7 @@ export const openApiDocument = {
     { name: "Notifications", description: "Self-service notification preferences and push subscriptions" },
     { name: "Notifications Admin", description: "Notification queue and template management" },
     { name: "Integrations", description: "Optional external ERP/POS connector and sync metadata" },
+    { name: "Payroll", description: "Confidential effective-dated compensation and draft/finalized attendance payroll. All monetary values are integer minor units. Branch grace settings remain authoritative. Draft refresh runs in the attendance worker; finalize requires expectedRevision and a completed local month." },
     { name: "Operations", description: "Audit and transactional outbox operations" },
   ],
   paths,

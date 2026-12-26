@@ -1,3 +1,4 @@
+import * as payroll from "../validation/payroll.schemas.js";
 import { z, type ZodType } from "zod";
 import * as attendance from "../validation/attendance.schemas.js";
 import {
@@ -154,6 +155,9 @@ const convertZodSchema = (schema: ZodType): OpenApiSchema => {
  * This keeps Swagger/Postman field constraints in lockstep with Express.
  */
 const zodInputSchemas = {
+  PayrollPolicyInput: payroll.policySchema, CompensationInput: payroll.compensationSchema,
+  PayrollQuery: payroll.payrollQuerySchema, PayrollRecalculateInput: payroll.recalculateSchema,
+  PayrollFinalizeInput: payroll.finalizeSchema, PayrollAdjustmentInput: payroll.adjustmentSchema,
   AttendanceActionInput: attendance.attendanceActionSchema,
   AttendanceDeviceRegisterInput: attendance.deviceRegisterSchema,
   AttendanceDeviceUpdateInput: attendance.deviceUpdateSchema,
@@ -1430,6 +1434,25 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
     required: ["schedulingStatus", "idempotentReplay", "booking"],
     additionalProperties: false,
   },
+  PayrollPolicy: { type: "object", properties: { _id: objectId, version: { type: "integer" }, effectiveFrom: localDate,
+    rules: convertZodSchema(payroll.policySchema) }, required: ["version", "effectiveFrom", "rules"] },
+  EmployeeCompensation: { ...convertZodSchema(payroll.compensationSchema), properties: { ...(convertZodSchema(payroll.compensationSchema).properties as Record<string, unknown>), employeeId: objectId, version: { type: "integer" } }, additionalProperties: true },
+  EmployeeDeduction: { type: "object", properties: { _id: objectId, employeeId: objectId, month: { type: "string" },
+    date: localDate, kind: { type: "string" }, sourceIds: { type: "array", items: { type: "string" } },
+    review: { type: "array", items: { type: "string" } }, approvalStatus: enumString(["REVIEW", "APPROVED"]),
+    basicMinor: { type: "integer" }, allowanceMinor: { type: "integer" }, fineMinor: { type: "integer" },
+    allowanceBeforeMinor: { type: "integer" }, allowanceAfterMinor: { type: "integer" },
+    delayMinutes: { type: "number" }, graceMinutes: { type: "number" }, scheduledMinutes: { type: "number" },
+    paidMinutes: { type: "number" }, unpaidMinutes: { type: "number" }, excuseUsed: { type: "boolean" },
+    revision: { type: "integer" }, policySnapshot: convertZodSchema(payroll.policySchema), salarySnapshot: convertZodSchema(payroll.compensationSchema) },
+    required: ["employeeId", "month", "date", "kind", "basicMinor", "allowanceMinor", "fineMinor", "review"] },
+  MonthlyPayrollSummary: { type: "object", properties: { _id: objectId, employeeId: objectId,
+    month: { type: "string" }, status: enumString(["draft", "finalized"]), revision: { type: "integer" }, calculatedAt: dateTime,
+    finalizedAt: dateTime, finalizedBy: objectId,
+    totals: { type: "object", properties: { review: { type: "array", items: { type: "string" } }, ...Object.fromEntries(["basicMonthlyMinor", "allowanceMinor", "basicDeductionMinor", "allowanceDeductionMinor",
+      "fineMinor", "totalDeductionMinor", "remainingAllowanceMinor", "adjustedSalaryMinor", "lateExcusesUsed", "lateExcusesRemaining"].map((key) => [key, { type: "integer" }])) } },
+    policySnapshots: { type: "array", items: ref("PayrollPolicy") }, salarySnapshots: { type: "array", items: ref("EmployeeCompensation") } },
+    required: ["employeeId", "month", "status", "revision"] },
   Health: {
     type: "object",
     properties: { success: { type: "boolean", const: true }, status: { type: "string", const: "ok" }, timeZone: { type: "string" }, uptimeSeconds: { type: "integer", minimum: 0 } },

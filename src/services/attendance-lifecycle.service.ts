@@ -1,3 +1,4 @@
+import { invalidatePayroll } from "./payroll-invalidation.js";
 import { Temporal } from "@js-temporal/polyfill";
 import { config } from "../config/env.js";
 import AttendanceRecord from "../models/attendance/AttendanceRecord.js";
@@ -52,12 +53,15 @@ export async function materializeMissedAttendance(lookbackDays = 2): Promise<"bu
               const result = await AttendanceRecord.updateOne({ employeeId: schedule.employeeId, branchId: settings.branchId, attendanceDate: day }, { $setOnInsert: {
                 employeeId: schedule.employeeId, branchId: settings.branchId, attendanceDate: day, source: "SYSTEM", status: leave ? "ON_LEAVE" : "MISSED",
                 approvalStatus: leave ? "APPROVED" : "PENDING", riskFlags: leave ? [] : ["MISSED_SHIFT"],
-                shift: { startAt: instant(day, part.shifts[0].start), endAt, breakMinutes: 0, scheduleId: schedule._id },
+                shift: { startAt: instant(day, part.shifts[0].start), endAt,
+                  breaks: part.breaks.map((b) => ({ startAt: instant(day, b.start), endAt: instant(day, b.end) })),
+                  breakMinutes: part.breaks.reduce((sum, b) => sum + (instant(day, b.end).getTime() - instant(day, b.start).getTime()) / 60000, 0), scheduleId: schedule._id },
                 lateMinutes: 0, earlyDepartureMinutes: 0, overtimeMinutes: 0, workedMinutes: 0, breakMinutes: 0,
               } }, { upsert: true, session });
               if (result.upsertedId) {
                 await recordAudit({ context: { actorType: "system" }, action: leave ? "attendance.leave_materialized" : "attendance.missed_materialized",
                   entityType: "AttendanceRecord", entityId: result.upsertedId, changes: { employeeId: schedule.employeeId, branchId: settings.branchId, attendanceDate: day } }, session);
+                await invalidatePayroll(schedule.employeeId, session);
                 inserted++;
               }
             });

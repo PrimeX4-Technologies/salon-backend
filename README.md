@@ -1286,3 +1286,5 @@ To prevent planning mistakes, the following are outside the current implementati
 - A frontend.
 
 These boundaries are intentional extension points, not permission to use mock providers in production.
+
+Attendance payroll setup and operational behavior: [docs/PAYROLL.md](docs/PAYROLL.md).
