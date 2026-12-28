@@ -7,6 +7,8 @@ const percent = z.number().int().min(0).max(10000);
 export const compensationSchema = z.object({ effectiveFrom: date, basicMonthlyMinor: money,
   attendanceAllowanceMinor: money.optional(), deductionEligible: z.boolean() }).strict();
 export const policySchema = z.object({ effectiveFrom: date, enabled: z.boolean(), attendanceAllowanceMinor: money,
+  allowanceProrationMode: z.enum(["full", "calendar_days"]).optional().describe("Omitted legacy setting means full allowance for any eligible employment days; calendar_days weights by eligible days over all calendar days"),
+  allowanceChangeMode: z.enum(["review", "weighted"]).optional().describe("Omitted means review: rate changes during employment block finalization. weighted blends effective daily rates; never resets the remaining allowance"),
   salaryProrationMode: z.enum(["calendar_days", "month_start"]), halfDayFineMinor: money,
   divisorMode: z.enum(["fixed", "scheduled"]), fixedDays: z.number().int().min(1).max(366),
   fullDayBasicBps: percent, fullDayAllowanceBps: percent, halfDayBasicBps: percent, halfDayAllowanceBps: percent,

@@ -138,8 +138,8 @@ const employeeProfileFields = {
     .trim()
     .regex(/^#[0-9A-F]{6}$/i)
     .transform((value) => value.toUpperCase()),
-  hireDate: validLocalDateSchema.nullish(),
-  terminationDate: validLocalDateSchema.nullish(),
+  hireDate: validLocalDateSchema.nullish().describe("Explicit first employment date, inclusive for payroll. Never inferred from createdAt or compensation effectiveFrom. Missing legacy dates leave the start unbounded"),
+  terminationDate: validLocalDateSchema.nullish().describe("Explicit last employment date, inclusive for payroll; after hireDate. Missing means no known end"),
 };
 
 export const createEmployeeBodySchema = z

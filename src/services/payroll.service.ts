@@ -32,8 +32,11 @@ export async function savePolicy(input: PayrollPolicy, audit: AuditActorContext)
   const rules = policySchema.parse(input); await seedPayrollPolicy();
   return transaction(async (session) => {
     const latest = await AttendanceDeductionPolicy.findOne({ singletonKey: "company" }).sort({ version: -1 }).session(session);
+    const configured = { ...rules,
+      allowanceProrationMode: rules.allowanceProrationMode ?? latest?.rules.allowanceProrationMode ?? "full",
+      allowanceChangeMode: rules.allowanceChangeMode ?? latest?.rules.allowanceChangeMode ?? "review" };
     const [policy] = await AttendanceDeductionPolicy.create([{ singletonKey: "company", version: (latest?.version ?? 0) + 1,
-      effectiveFrom: rules.effectiveFrom, rules, createdBy: audit.actorUserId }], { session });
+      effectiveFrom: rules.effectiveFrom, rules: configured, createdBy: audit.actorUserId }], { session });
     await invalidatePayroll(undefined, session);
     await recordAudit({ context: audit, action: "payroll.policy.created", entityType: "AttendanceDeductionPolicy", entityId: policy._id,
       changes: { version: policy.version, effectiveFrom: rules.effectiveFrom, enabled: rules.enabled } }, session);
@@ -65,11 +68,11 @@ async function calculateInSession(employeeId: Types.ObjectId, month: string, ses
   await EmployeeDeduction.deleteMany({ employeeId, month }).session(session);
   await EmployeeDeduction.insertMany(result.lines.map((line) => ({ ...line, employeeId, month,
     approvalStatus: line.review.length ? "REVIEW" : "APPROVED", revision: summary.revision + 1 })), { session });
-  summary.totals = result.totals; summary.policySnapshots = sources.policies; summary.salarySnapshots = sources.salaries;
+  summary.totals = result.totals; summary.policySnapshots = sources.policies; summary.salarySnapshots = sources.salaries; summary.earningsSnapshot = sources.earningsSnapshot;
   summary.sourceFingerprint = fingerprint; summary.calculatedAt = new Date(); summary.revision++;
   // updateOne above already advanced the persisted revision; avoid a second increment.
   await MonthlyPayrollSummary.updateOne({ _id: summary._id, status: "draft" }, { $set: {
-    totals: summary.totals, policySnapshots: summary.policySnapshots, salarySnapshots: summary.salarySnapshots,
+    totals: summary.totals, earningsSnapshot: summary.earningsSnapshot, policySnapshots: summary.policySnapshots, salarySnapshots: summary.salarySnapshots,
     sourceFingerprint: fingerprint, calculatedAt: summary.calculatedAt } }, { session });
   await recordAudit({ context: audit, action: "payroll.recalculated", entityType: "MonthlyPayrollSummary", entityId: summary._id,
     changes: { month, revision: summary.revision } }, session);
@@ -112,7 +115,7 @@ export async function adjustDeduction(id: string, input: { basicMinor: number; a
     const sources = await loadPayrollSources(summary.employeeId, summary.month, session);
     if (createHash("sha256").update(JSON.stringify(sources.sources)).digest("hex") !== summary.sourceFingerprint)
       throw ApiError.conflict("Payroll sources changed; recalculate before adjusting");
-    const sourceBlockers = new Set(["UNAPPROVED_ATTENDANCE", "UNAPPROVED_LEAVE", "OPEN_ATTENDANCE", "SHIFT_NOT_FINISHED", "MISSING_COMPENSATION", "MISSING_POLICY", "MID_MONTH_ALLOWANCE_CHANGE_REVIEW"]);
+    const sourceBlockers = new Set(["UNAPPROVED_ATTENDANCE", "UNAPPROVED_LEAVE", "OPEN_ATTENDANCE", "SHIFT_NOT_FINISHED", "MISSING_COMPENSATION", "MISSING_POLICY", "MID_MONTH_ALLOWANCE_CHANGE_REVIEW", "MID_MONTH_ALLOWANCE_POLICY_REVIEW"]);
     if (line.review.some((r) => sourceBlockers.has(r)))
       throw ApiError.conflict("Resolve missing shifts, source approvals and absences in the source module first");
     const existing = await EmployeeDeduction.find({ employeeId: line.employeeId, month: line.month }).session(session);

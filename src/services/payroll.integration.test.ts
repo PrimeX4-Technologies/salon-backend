@@ -139,4 +139,117 @@ describe.skipIf(!uri)("payroll MongoDB transactions", () => {
     const count = await AttendanceDeductionPolicy.countDocuments(); await seedPayrollPolicy(); await seedPayrollPolicy();
     expect(await AttendanceDeductionPolicy.countDocuments()).toBe(count);
   });
+  async function joining(date = "2026-12-28", allowance: number | undefined = 1000000) {
+    await Employee.updateOne({ _id: employeeId }, { $set: { hireDate: date } });
+    await EmployeeCompensation.deleteMany({ employeeId });
+    await mongoose.connection.transaction((session) => appendCompensation(employeeId, { effectiveFrom: date, basicMonthlyMinor: 4500000,
+      ...(allowance === undefined ? {} : { attendanceAllowanceMinor: allowance }), deductionEligible: true }, audit, session));
+  }
+  it("fixes the December 28 joiner with contractual salary/allowance distinct from monthly earnings", async () => {
+    await joining(); await attendance("2026-12-02");
+    const result = await recalculatePayroll(String(employeeId), "2026-12");
+    expect(result.totals).toMatchObject({ basicMonthlyMinor: 580645, allowanceMinor: 1000000, adjustedSalaryMinor: 1580645, totalDeductionMinor: 0, review: [] });
+    expect(result.earningsSnapshot).toMatchObject({ hireDate: "2026-12-28", terminationDate: null, employmentStartKnown: true, calendarDays: 31, eligibleDays: 4,
+      contractualRates: [{ from: "2026-12-28", through: "2026-12-31", basicMonthlyMinor: 4500000, attendanceAllowanceMinor: 1000000, allowanceSource: "employee" }] });
+    expect((await EmployeeDeduction.find({ employeeId }).sort({ date: 1 })).map((line) => line.date)).toEqual(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"]);
+  });
+  it("applies admin-configured calendar proration for new-joiner allowance", async () => {
+    await joining(); await savePolicy({ ...INITIAL_POLICY, enabled: true, allowanceProrationMode: "calendar_days" }, audit);
+    const result = await recalculatePayroll(String(employeeId), "2026-12");
+    expect(result.totals).toMatchObject({ basicMonthlyMinor: 580645, allowanceMinor: 129032, adjustedSalaryMinor: 709677, review: [] });
+  });
+  it("honors full-month employee allowance, including explicit zero, over the company default", async () => {
+    await joining("2026-01-01", 0);
+    expect((await recalculatePayroll(String(employeeId), "2026-01")).totals).toMatchObject({ basicMonthlyMinor: 4500000, allowanceMinor: 0, adjustedSalaryMinor: 4500000, review: [] });
+    await mongoose.connection.transaction((session) => appendCompensation(employeeId, { effectiveFrom: "2026-01-01", basicMonthlyMinor: 4500000, attendanceAllowanceMinor: 1000000, deductionEligible: true }, audit, session));
+    expect((await recalculatePayroll(String(employeeId), "2026-01")).totals?.allowanceMinor).toBe(1000000);
+  });
+  it("keeps legacy unknown employment unbounded instead of inferring start from createdAt or compensation", async () => {
+    await EmployeeCompensation.deleteMany({ employeeId });
+    await mongoose.connection.transaction((session) => appendCompensation(employeeId, { effectiveFrom: "2026-12-28", basicMonthlyMinor: 4500000, attendanceAllowanceMinor: 1000000, deductionEligible: true }, audit, session));
+    const result = await recalculatePayroll(String(employeeId), "2026-12");
+    expect(result.earningsSnapshot).toMatchObject({ hireDate: null, employmentStartKnown: false, eligibleDays: 31 });
+    expect(result.totals?.review.filter((flag) => flag.endsWith(":MISSING_COMPENSATION"))).toHaveLength(27);
+    expect(result.totals?.review).toContain("2026-12-01:MID_MONTH_ALLOWANCE_CHANGE_REVIEW");
+  });
+  it("excludes dates after termination and before hire from earnings, attendance and reviews", async () => {
+    await joining("2026-01-10"); await Employee.updateOne({ _id: employeeId }, { $set: { terminationDate: "2026-01-20" } });
+    await attendance("2026-01-02"); await attendance("2026-01-25");
+    const result = await recalculatePayroll(String(employeeId), "2026-01");
+    expect(result.earningsSnapshot?.eligibleDays).toBe(11);
+    expect(result.totals).toMatchObject({ basicMonthlyMinor: 1596774, allowanceMinor: 1000000, totalDeductionMinor: 0, review: [] });
+    expect(await EmployeeDeduction.countDocuments({ employeeId })).toBe(11);
+    const outside = await recalculatePayroll(String(employeeId), "2026-02");
+    expect(outside.totals).toMatchObject({ basicMonthlyMinor: 0, allowanceMinor: 0, adjustedSalaryMinor: 0, review: [] });
+  });
+  it("continues to flag missing compensation during employment, but not before it", async () => {
+    await joining("2026-01-10"); await Employee.updateOne({ _id: employeeId }, { $set: { hireDate: "2026-01-05" } });
+    const result = await recalculatePayroll(String(employeeId), "2026-01");
+    expect(result.totals?.review.filter((flag) => flag.endsWith(":MISSING_COMPENSATION"))).toEqual([5, 6, 7, 8, 9].map((day) => `2026-01-0${day}:MISSING_COMPENSATION`));
+    await expect(finalizePayroll(String(employeeId), "2026-01", result.revision, audit)).rejects.toThrow("Resolve payroll reviews");
+  });
+  it("blocks ambiguous mid-month allowance changes until an admin enables weighted handling", async () => {
+    await joining("2026-01-01");
+    await mongoose.connection.transaction((session) => appendCompensation(employeeId, { effectiveFrom: "2026-01-16", basicMonthlyMinor: 4500000, attendanceAllowanceMinor: 2000000, deductionEligible: true }, audit, session));
+    const draft = await recalculatePayroll(String(employeeId), "2026-01");
+    expect(draft.totals?.review).toContain("2026-01-01:MID_MONTH_ALLOWANCE_CHANGE_REVIEW");
+    const line = await EmployeeDeduction.findOne({ employeeId, date: "2026-01-01" });
+    await expect(adjustDeduction(String(line!._id), { expectedRevision: draft.revision, basicMinor: 0, allowanceMinor: 0, fineMinor: 0, reason: "Cannot bypass source review" }, audit)).rejects.toThrow("Resolve missing");
+    await savePolicy({ ...INITIAL_POLICY, enabled: true, allowanceChangeMode: "weighted" }, audit);
+    const weighted = await recalculatePayroll(String(employeeId), "2026-01");
+    expect(weighted.totals).toMatchObject({ allowanceMinor: 1516129, review: [] });
+    expect(weighted.earningsSnapshot?.contractualRates).toHaveLength(2);
+    await finalizePayroll(String(employeeId), "2026-01", weighted.revision, audit);
+  });
+  it("retains configured allowance modes when older policy clients omit new fields", async () => {
+    await savePolicy({ ...INITIAL_POLICY, enabled: true, allowanceProrationMode: "calendar_days", allowanceChangeMode: "weighted" }, audit);
+    const legacy = await savePolicy({ ...INITIAL_POLICY, enabled: true }, audit);
+    expect(legacy.rules).toMatchObject({ allowanceProrationMode: "calendar_days", allowanceChangeMode: "weighted" });
+  });
+  it("keeps finalized earnings, eligibility and deduction snapshots immutable after employment corrections", async () => {
+    await joining("2026-01-01");
+    const draft = await recalculatePayroll(String(employeeId), "2026-01");
+    const finalized = await finalizePayroll(String(employeeId), "2026-01", draft.revision, audit);
+    await Employee.updateOne({ _id: employeeId }, { $set: { hireDate: "2026-01-28" } });
+    await savePolicy({ ...INITIAL_POLICY, enabled: true, allowanceProrationMode: "calendar_days" }, audit);
+    const unchanged = await recalculatePayroll(String(employeeId), "2026-01", audit, false);
+    expect(unchanged.earningsSnapshot).toEqual(finalized.earningsSnapshot); expect(unchanged.totals).toEqual(finalized.totals);
+    await expect(recalculatePayroll(String(employeeId), "2026-01")).rejects.toMatchObject({ code: "PAYROLL_FINALIZED" });
+  });
+  it("supports audited employment-date corrections through existing employee APIs and invalidates drafts", async () => {
+    const scope = { allBranches: true, branchIds: [], permissions: ["manage_staff", "manage_compensation"] };
+    const created = await employeeService.create(createEmployeeBodySchema.parse({ employeeCode: "DATES", name: "Date Test", hireDate: "2026-01-01", compensation: { effectiveFrom: "2026-01-01", basicMonthlyMinor: 4500000, deductionEligible: true } }), audit, scope);
+    const id = String(created.employee._id); await recalculatePayroll(id, "2026-01");
+    await employeeService.update(id, { hireDate: "2026-01-28" }, audit, scope);
+    expect((await MonthlyPayrollSummary.findOne({ employeeId: id }))?.sourceFingerprint).toBeUndefined();
+    expect((await recalculatePayroll(id, "2026-01")).earningsSnapshot?.eligibleDays).toBe(4);
+    expect(await AuditLog.countDocuments({ entityId: created.employee._id, action: "employee.updated" })).toBe(1);
+  });
+  it("preserves month-start and calendar-day basic proration across effective salary versions", async () => {
+    await mongoose.connection.transaction((session) => appendCompensation(employeeId, { effectiveFrom: "2026-01-16", basicMonthlyMinor: 6000000, deductionEligible: true }, audit, session));
+    await savePolicy({ ...INITIAL_POLICY, enabled: true, salaryProrationMode: "month_start" }, audit);
+    expect((await recalculatePayroll(String(employeeId), "2026-01")).totals?.basicMonthlyMinor).toBe(4000000);
+    await savePolicy({ ...INITIAL_POLICY, enabled: true, salaryProrationMode: "calendar_days" }, audit);
+    expect((await recalculatePayroll(String(employeeId), "2026-01")).totals?.basicMonthlyMinor).toBe(5032258);
+  });
+  it("does not backfill a missing earnings snapshot into legacy finalized records", async () => {
+    const draft = await recalculatePayroll(String(employeeId), "2026-01");
+    const finalized = await finalizePayroll(String(employeeId), "2026-01", draft.revision, audit);
+    await MonthlyPayrollSummary.collection.updateOne({ _id: finalized._id }, { $unset: { earningsSnapshot: "" } });
+    const before = await MonthlyPayrollSummary.collection.findOne({ _id: finalized._id });
+    const loaded = await recalculatePayroll(String(employeeId), "2026-01", audit, false);
+    expect(loaded.earningsSnapshot).toBeUndefined();
+    expect(await MonthlyPayrollSummary.collection.findOne({ _id: finalized._id })).toEqual(before);
+  });
+  it("preserves the full-month scheduled divisor while excluding non-employment deductions", async () => {
+    await joining("2026-01-28");
+    await savePolicy({ ...INITIAL_POLICY, enabled: true, divisorMode: "scheduled" }, audit);
+    await EmployeeSchedule.create({ employeeId, branchId, name: "Monthly Schedule", effectiveFrom: "2026-01-01", status: "active",
+      days: Array.from({ length: 7 }, (_, dayOfWeek) => ({ dayOfWeek, shifts: [{ start: "09:00", end: "18:00" }], breaks: [{ start: "12:00", end: "13:00" }] })) });
+    await attendance("2026-01-02"); await attendance("2026-01-28");
+    const result = await recalculatePayroll(String(employeeId), "2026-01");
+    expect(result.totals?.basicMonthlyMinor).toBe(580645);
+    expect((await EmployeeDeduction.findOne({ employeeId, date: "2026-01-28" }))?.basicMinor).toBe(145161);
+    expect(await EmployeeDeduction.countDocuments({ employeeId })).toBe(4);
+  });
 });

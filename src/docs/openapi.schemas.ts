@@ -943,8 +943,8 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       bio: nullable({ type: "string" }),
       avatarUrl: nullable({ type: "string", format: "uri" }),
       calendarColor: { type: "string", pattern: "^#[0-9A-F]{6}$" },
-      hireDate: nullable(localDate),
-      terminationDate: nullable(localDate),
+      hireDate: { ...nullable(localDate), description: "Explicit inclusive employment start used by payroll. Omitted/null means unknown, never createdAt or compensation effectiveFrom." },
+      terminationDate: { ...nullable(localDate), description: "Explicit inclusive last employment date used by payroll; omitted/null means no known end." },
       access: ref("StaffAccess"),
     },
     ["employeeCode", "name", "branchIds", "employmentType", "status", "isBookable", "acceptsOnlineBookings", "servesClientGender", "maxConcurrentClients", "calendarColor"],
@@ -1461,15 +1461,31 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
     additionalProperties: true,
   },
   PayrollTotals: {
+    description: "Calculated monthly amounts, not contractual monthly rates. basicMonthlyMinor retains its legacy name but is earned/prorated monthly basic; allowanceMinor is the configured earned allowance pool before deductions. See earningsSnapshot.contractualRates for contractual rates.",
     type: "object", properties: { review: arrayOf({ type: "string" }),
       ...Object.fromEntries(["basicMonthlyMinor", "allowanceMinor", "basicDeductionMinor", "allowanceDeductionMinor", "fineMinor", "totalDeductionMinor", "remainingAllowanceMinor", "adjustedSalaryMinor", "lateExcusesUsed", "lateExcusesRemaining"].map((key) => [key, { type: "integer" }])) },
     required: ["review", "basicMonthlyMinor", "allowanceMinor", "basicDeductionMinor", "allowanceDeductionMinor", "fineMinor", "totalDeductionMinor", "remainingAllowanceMinor", "adjustedSalaryMinor", "lateExcusesUsed", "lateExcusesRemaining"], additionalProperties: false,
+  },
+  PayrollEarningsSnapshot: {
+    type: "object",
+    description: "Stored with newly calculated drafts and retained immutably at finalization. Optional on legacy summaries, especially finalized records, which are never backfilled. Eligibility uses inclusive explicit employment dates; unknown start is unbounded for compatibility and visibly marked. Rates describe eligible date ranges before monthly proration; missing contractual basic/effective date are null. No createdAt inference.",
+    properties: {
+      hireDate: nullable(localDate), terminationDate: nullable(localDate), employmentStartKnown: { type: "boolean" },
+      calendarDays: { type: "integer", minimum: 28, maximum: 31 }, eligibleDays: { type: "integer", minimum: 0, maximum: 31 },
+      allowanceProrationMode: enumString(["full", "calendar_days"]), allowanceChangeMode: enumString(["review", "weighted"]),
+      contractualRates: arrayOf({ type: "object", properties: {
+        from: localDate, through: localDate, compensationEffectiveFrom: nullable(localDate),
+        basicMonthlyMinor: nullable({ type: "integer", minimum: 0 }), attendanceAllowanceMinor: { type: "integer", minimum: 0 },
+        allowanceSource: enumString(["employee", "company"]),
+      }, required: ["from", "through", "compensationEffectiveFrom", "basicMonthlyMinor", "attendanceAllowanceMinor", "allowanceSource"], additionalProperties: false }),
+    },
+    required: ["hireDate", "terminationDate", "employmentStartKnown", "calendarDays", "eligibleDays", "allowanceProrationMode", "allowanceChangeMode", "contractualRates"], additionalProperties: false,
   },
   MonthlyPayrollSummary: {
     ...documentSchema({ employeeId: objectId, month: { type: "string", pattern: "^\\d{4}-(0[1-9]|1[0-2])$" },
       status: enumString(["draft", "finalized"]), revision: { type: "integer" }, calculatedAt: dateTime,
       finalizedAt: dateTime, finalizedBy: objectId, sourceFingerprint: { type: "string" },
-      totals: ref("PayrollTotals"), policySnapshots: arrayOf(ref("PayrollPolicy")), salarySnapshots: arrayOf(ref("EmployeeCompensation")),
+      totals: ref("PayrollTotals"), earningsSnapshot: ref("PayrollEarningsSnapshot"), policySnapshots: arrayOf(ref("PayrollPolicy")), salarySnapshots: arrayOf(ref("EmployeeCompensation")),
     }, ["employeeId", "month", "status", "revision", "policySnapshots", "salarySnapshots"]),
     description: "Persisted summary. Calculated records require totals and calculatedAt. Uncalculated drafts omit both; never null or fabricated totals. Finalized records require finalizedAt. finalizedBy is omitted if no actor was supplied. Snapshot arrays can be empty when source data is missing; totals.review and ledger review describe missing sources.",
     oneOf: [

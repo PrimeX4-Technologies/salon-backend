@@ -556,7 +556,7 @@
           "Payroll"
         ],
         "summary": "GET payroll policy",
-        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Optional allowanceProrationMode full/calendar_days controls the monthly allowance pool; optional allowanceChangeMode review/weighted controls effective-rate changes within employment. Legacy absent fields mean full/review; writes omitting these fields preserve the latest configured modes. Weighted full divides the sum of daily rates by eligible employment days; calendar_days divides by all calendar days. A mid-month mode switch still requires source policy review. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.",
         "operationId": "get_admin_payroll_policy",
         "security": [
           {
@@ -812,7 +812,7 @@
           "Payroll"
         ],
         "summary": "PUT payroll policy",
-        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Optional allowanceProrationMode full/calendar_days controls the monthly allowance pool; optional allowanceChangeMode review/weighted controls effective-rate changes within employment. Legacy absent fields mean full/review; writes omitting these fields preserve the latest configured modes. Weighted full divides the sum of daily rates by eligible employment days; calendar_days divides by all calendar days. A mid-month mode switch still requires source policy review. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.",
         "operationId": "put_admin_payroll_policy",
         "security": [
           {
@@ -1125,7 +1125,7 @@
           "Payroll"
         ],
         "summary": "GET payroll employees/{employeeId}/compensation",
-        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional. Optional createdBy is omitted when absent.",
+        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional: when present, including zero, it overrides the company allowance for that effective date; absence falls back to the company policy. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.",
         "operationId": "get_admin_payroll_employees_employeeId_compensation",
         "security": [
           {
@@ -1390,7 +1390,7 @@
           "Payroll"
         ],
         "summary": "PUT payroll employees/{employeeId}/compensation",
-        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional. Optional createdBy is omitted when absent.",
+        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional: when present, including zero, it overrides the company allowance for that effective date; absence falls back to the company policy. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.",
         "operationId": "put_admin_payroll_employees_employeeId_compensation",
         "security": [
           {
@@ -2027,7 +2027,7 @@
           "Payroll"
         ],
         "summary": "GET payroll monthly/{employeeId}",
-        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state.",
+        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state. New calculations expose earningsSnapshot with explicit employment bounds, eligible calendar-day count and contractual rate segments, separate from totals.basicMonthlyMinor/allowanceMinor (calculated monthly earnings). Legacy finalized records may omit this snapshot.",
         "operationId": "get_admin_payroll_monthly_employeeId",
         "security": [
           {
@@ -2335,7 +2335,7 @@
           "Payroll"
         ],
         "summary": "GET payroll deductions",
-        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction days, ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.",
+        "description": "Requires the `view_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction employment-eligible days (inclusive hireDate/terminationDate; unknown bounds remain unbounded), ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.",
         "operationId": "get_admin_payroll_deductions",
         "security": [
           {
@@ -2963,7 +2963,7 @@
           "Payroll"
         ],
         "summary": "POST payroll deductions/{id}/adjust",
-        "description": "Requires the `adjust_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY and MID_MONTH_ALLOWANCE_CHANGE_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.",
+        "description": "Requires the `adjust_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY MID_MONTH_ALLOWANCE_CHANGE_REVIEW and MID_MONTH_ALLOWANCE_POLICY_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.",
         "operationId": "post_admin_payroll_deductions_id_adjust",
         "security": [
           {
@@ -3896,7 +3896,7 @@
           "Payroll"
         ],
         "summary": "View own payroll summary",
-        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state.",
+        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state. New calculations expose earningsSnapshot with explicit employment bounds, eligible calendar-day count and contractual rate segments, separate from totals.basicMonthlyMinor/allowanceMinor (calculated monthly earnings). Legacy finalized records may omit this snapshot.",
         "operationId": "get_employees_me_payroll_summary",
         "security": [
           {
@@ -4195,7 +4195,7 @@
           "Payroll"
         ],
         "summary": "View own payroll deductions",
-        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction days, ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.",
+        "description": "Requires the `view_own_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction employment-eligible days (inclusive hireDate/terminationDate; unknown bounds remain unbounded), ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.",
         "operationId": "get_employees_me_payroll_deductions",
         "security": [
           {
@@ -74238,6 +74238,22 @@
             "minimum": 0,
             "maximum": 1000000000000
           },
+          "allowanceProrationMode": {
+            "description": "Omitted legacy setting means full allowance for any eligible employment days; calendar_days weights by eligible days over all calendar days",
+            "type": "string",
+            "enum": [
+              "full",
+              "calendar_days"
+            ]
+          },
+          "allowanceChangeMode": {
+            "description": "Omitted means review: rate changes during employment block finalization. weighted blends effective daily rates; never resets the remaining allowance",
+            "type": "string",
+            "enum": [
+              "review",
+              "weighted"
+            ]
+          },
           "salaryProrationMode": {
             "type": "string",
             "enum": [
@@ -81323,6 +81339,7 @@
             "pattern": "^#[0-9A-F]{6}$"
           },
           "hireDate": {
+            "description": "Explicit first employment date, inclusive for payroll. Never inferred from createdAt or compensation effectiveFrom. Missing legacy dates leave the start unbounded",
             "anyOf": [
               {
                 "type": "string",
@@ -81334,6 +81351,7 @@
             ]
           },
           "terminationDate": {
+            "description": "Explicit last employment date, inclusive for payroll; after hireDate. Missing means no known end",
             "anyOf": [
               {
                 "type": "string",
@@ -81633,6 +81651,7 @@
             "pattern": "^#[0-9A-F]{6}$"
           },
           "hireDate": {
+            "description": "Explicit first employment date, inclusive for payroll. Never inferred from createdAt or compensation effectiveFrom. Missing legacy dates leave the start unbounded",
             "anyOf": [
               {
                 "type": "string",
@@ -81644,6 +81663,7 @@
             ]
           },
           "terminationDate": {
+            "description": "Explicit last employment date, inclusive for payroll; after hireDate. Missing means no known end",
             "anyOf": [
               {
                 "type": "string",
@@ -87400,7 +87420,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Explicit inclusive employment start used by payroll. Omitted/null means unknown, never createdAt or compensation effectiveFrom."
           },
           "terminationDate": {
             "anyOf": [
@@ -87412,7 +87433,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Explicit inclusive last employment date used by payroll; omitted/null means no known end."
           },
           "access": {
             "$ref": "#/components/schemas/StaffAccess"
@@ -90242,6 +90264,22 @@
                 "minimum": 0,
                 "maximum": 1000000000000
               },
+              "allowanceProrationMode": {
+                "description": "Omitted legacy setting means full allowance for any eligible employment days; calendar_days weights by eligible days over all calendar days",
+                "type": "string",
+                "enum": [
+                  "full",
+                  "calendar_days"
+                ]
+              },
+              "allowanceChangeMode": {
+                "description": "Omitted means review: rate changes during employment block finalization. weighted blends effective daily rates; never resets the remaining allowance",
+                "type": "string",
+                "enum": [
+                  "review",
+                  "weighted"
+                ]
+              },
               "salaryProrationMode": {
                 "type": "string",
                 "enum": [
@@ -90539,6 +90577,22 @@
                 "minimum": 0,
                 "maximum": 1000000000000
               },
+              "allowanceProrationMode": {
+                "description": "Omitted legacy setting means full allowance for any eligible employment days; calendar_days weights by eligible days over all calendar days",
+                "type": "string",
+                "enum": [
+                  "full",
+                  "calendar_days"
+                ]
+              },
+              "allowanceChangeMode": {
+                "description": "Omitted means review: rate changes during employment block finalization. weighted blends effective daily rates; never resets the remaining allowance",
+                "type": "string",
+                "enum": [
+                  "review",
+                  "weighted"
+                ]
+              },
               "salaryProrationMode": {
                 "type": "string",
                 "enum": [
@@ -90747,6 +90801,7 @@
         "additionalProperties": true
       },
       "PayrollTotals": {
+        "description": "Calculated monthly amounts, not contractual monthly rates. basicMonthlyMinor retains its legacy name but is earned/prorated monthly basic; allowanceMinor is the configured earned allowance pool before deductions. See earningsSnapshot.contractualRates for contractual rates.",
         "type": "object",
         "properties": {
           "review": {
@@ -90801,6 +90856,135 @@
         ],
         "additionalProperties": false
       },
+      "PayrollEarningsSnapshot": {
+        "type": "object",
+        "description": "Stored with newly calculated drafts and retained immutably at finalization. Optional on legacy summaries, especially finalized records, which are never backfilled. Eligibility uses inclusive explicit employment dates; unknown start is unbounded for compatibility and visibly marked. Rates describe eligible date ranges before monthly proration; missing contractual basic/effective date are null. No createdAt inference.",
+        "properties": {
+          "hireDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terminationDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "employmentStartKnown": {
+            "type": "boolean"
+          },
+          "calendarDays": {
+            "type": "integer",
+            "minimum": 28,
+            "maximum": 31
+          },
+          "eligibleDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31
+          },
+          "allowanceProrationMode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "calendar_days"
+            ]
+          },
+          "allowanceChangeMode": {
+            "type": "string",
+            "enum": [
+              "review",
+              "weighted"
+            ]
+          },
+          "contractualRates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "through": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "compensationEffectiveFrom": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "basicMonthlyMinor": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "attendanceAllowanceMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "allowanceSource": {
+                  "type": "string",
+                  "enum": [
+                    "employee",
+                    "company"
+                  ]
+                }
+              },
+              "required": [
+                "from",
+                "through",
+                "compensationEffectiveFrom",
+                "basicMonthlyMinor",
+                "attendanceAllowanceMinor",
+                "allowanceSource"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "hireDate",
+          "terminationDate",
+          "employmentStartKnown",
+          "calendarDays",
+          "eligibleDays",
+          "allowanceProrationMode",
+          "allowanceChangeMode",
+          "contractualRates"
+        ],
+        "additionalProperties": false
+      },
       "MonthlyPayrollSummary": {
         "type": "object",
         "properties": {
@@ -90846,6 +91030,9 @@
           },
           "totals": {
             "$ref": "#/components/schemas/PayrollTotals"
+          },
+          "earningsSnapshot": {
+            "$ref": "#/components/schemas/PayrollEarningsSnapshot"
           },
           "policySnapshots": {
             "type": "array",
