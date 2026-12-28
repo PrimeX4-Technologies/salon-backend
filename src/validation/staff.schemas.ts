@@ -1,3 +1,4 @@
+import { compensationSchema } from "./payroll.schemas.js";
 import { z } from "zod";
 
 import { STAFF_PERMISSIONS } from "../models/access/StaffAccess.js";
@@ -115,6 +116,7 @@ export const employeeListQuerySchema = paginationQuerySchema
   .strict();
 
 const employeeProfileFields = {
+  compensation: compensationSchema.optional(),
   employeeCode: z.string().trim().min(1).max(32),
   name: z.string().trim().min(2).max(160),
   title: z.string().trim().min(1).max(100).nullish(),
@@ -136,8 +138,8 @@ const employeeProfileFields = {
     .trim()
     .regex(/^#[0-9A-F]{6}$/i)
     .transform((value) => value.toUpperCase()),
-  hireDate: validLocalDateSchema.nullish(),
-  terminationDate: validLocalDateSchema.nullish(),
+  hireDate: validLocalDateSchema.nullish().describe("Explicit first employment date, inclusive for payroll. Never inferred from createdAt or compensation effectiveFrom. Missing legacy dates leave the start unbounded"),
+  terminationDate: validLocalDateSchema.nullish().describe("Explicit last employment date, inclusive for payroll; after hireDate. Missing means no known end"),
 };
 
 export const createEmployeeBodySchema = z

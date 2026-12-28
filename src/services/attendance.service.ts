@@ -1,3 +1,4 @@
+import { invalidatePayroll } from "./payroll-invalidation.js";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Types } from "mongoose";
 import { Temporal } from "@js-temporal/polyfill";
@@ -17,6 +18,7 @@ import { redisService } from "./redis.service.js";
 import { ApiError } from "../utils/ApiError.js";
 import { withTransaction } from "../utils/database.js";
 import type { AttendanceAction, AttendanceCorrection, AttendanceDecision, AttendanceList, AttendanceManual, AttendanceQr, AttendanceSettingsInput } from "../validation/attendance.schemas.js";
+import { attendanceSettingsConfigurationSchema, branchAttendanceSettingsSchema } from "../validation/attendance.schemas.js";
 
 type Scope = { allBranches: boolean; branchIds: Types.ObjectId[]; permissions: StaffPermission[] };
 const oid = (value: string) => new Types.ObjectId(value);
@@ -43,6 +45,12 @@ const publicDevice = (device: { toObject: () => Record<string, unknown> }) => {
   void _secretHash;
   return safe;
 };
+const withSettingsRevision = <T extends { revision?: number }>(settings: T) => ({ ...settings, revision: settings.revision ?? 0 });
+const validGeofence = (settings: { latitude?: number; longitude?: number; radiusMeters: number; maximumAccuracyMeters: number }) =>
+  typeof settings.latitude === "number" && Number.isFinite(settings.latitude) && Math.abs(settings.latitude) <= 90 &&
+  typeof settings.longitude === "number" && Number.isFinite(settings.longitude) && Math.abs(settings.longitude) <= 180 &&
+  Number.isInteger(settings.radiusMeters) && settings.radiusMeters >= 20 && settings.radiusMeters <= 5000 &&
+  Number.isInteger(settings.maximumAccuracyMeters) && settings.maximumAccuracyMeters >= 5 && settings.maximumAccuracyMeters <= 500;
 
 class AttendanceService {
   async scope(userId: string, permission: StaffPermission): Promise<Scope> {
@@ -70,6 +78,7 @@ class AttendanceService {
     ]);
     if (!branch) throw ApiError.notFound("Active branch not found", "BRANCH_NOT_FOUND");
     if (!settings?.enabled) throw ApiError.forbidden("Attendance is not enabled at this branch", "ATTENDANCE_DISABLED");
+    if (settings.requireLocation && !validGeofence(settings)) throw ApiError.forbidden("Branch location configuration requires administrator review", "ATTENDANCE_LOCATION_UNCONFIGURED");
     return settings;
   }
 
@@ -97,6 +106,7 @@ class AttendanceService {
   }
 
   private evidence(location: NonNullable<AttendanceAction["location"]>, settings: Awaited<ReturnType<AttendanceService["branchSettings"]>>, now: Date): ILocationEvidence {
+    if (!validGeofence(settings) || settings.latitude === undefined || settings.longitude === undefined) throw ApiError.forbidden("Branch location configuration requires administrator review", "ATTENDANCE_LOCATION_UNCONFIGURED");
     const capturedAt = new Date(location.capturedAt);
     if (now.getTime() - capturedAt.getTime() > 300_000 || capturedAt.getTime() - now.getTime() > 30_000) {
       throw ApiError.badRequest("Location is stale. Obtain a fresh GPS reading", "LOCATION_STALE");
@@ -105,7 +115,7 @@ class AttendanceService {
     if (location.accuracy > effectiveMaxAccuracy) {
       throw ApiError.badRequest(`GPS accuracy must be within ${effectiveMaxAccuracy} metres`, "LOCATION_INACCURATE");
     }
-    const distanceMeters = haversine(location, settings);
+    const distanceMeters = haversine(location, { latitude: settings.latitude, longitude: settings.longitude });
     if (distanceMeters > settings.radiusMeters) throw ApiError.forbidden(`You are ${distanceMeters} metres from the branch; move within ${settings.radiusMeters} metres`, "OUTSIDE_GEOFENCE");
     return { latitude: location.latitude, longitude: location.longitude, accuracyMeters: location.accuracy, capturedAt,
       distanceMeters, insideGeofence: true, verified: true };
@@ -166,7 +176,7 @@ class AttendanceService {
     const settings = await BranchAttendanceSettings.find({ branchId: { $in: branches.map((branch) => branch._id) }, enabled: true }).select("-__v").lean();
     return { employee, state: open ? "CHECKED_IN" : onApprovedLeave ? "ON_LEAVE" : todayRecord?.status === "COMPLETED" ? "CHECKED_OUT" : todayRecord?.status === "MISSED" ? "MISSED" : todayRecord?.status === "ON_LEAVE" ? "ON_LEAVE" : "NOT_CHECKED_IN", record: todayRecord,
       currentWorkedMinutes: open?.checkInAt ? Math.max(0, minuteDiff(new Date(), open.checkInAt) - consumedBreakMinutes(open.shift?.breaks, open.checkInAt, new Date())) : todayRecord?.workedMinutes ?? 0,
-      branches: branches.map((branch) => ({ ...branch, attendance: settings.find((item) => item.branchId.equals(branch._id)) ?? null })), timeZone: config.TIME_ZONE, serverNow: new Date() };
+      branches: branches.map((branch) => { const setting = settings.find((item) => item.branchId.equals(branch._id)); return { ...branch, attendance: setting ? withSettingsRevision(setting) : null }; }), timeZone: config.TIME_ZONE, serverNow: new Date() };
   }
 
   async createQr(userId: string, input: AttendanceQr) {
@@ -188,7 +198,7 @@ class AttendanceService {
     const supplied = Buffer.from(signature || ""); const signed = Buffer.from(expected);
     if (!payload || !signature || extra || supplied.length !== signed.length || !timingSafeEqual(supplied, signed)) throw ApiError.badRequest("This QR code is invalid. Ask the employee to generate a new code.", "QR_INVALID");
     let data: { v: number; employeeId: string; branchId: string; mode: "check-in" | "check-out"; expiresAt: string };
-    try { data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")); } catch { throw ApiError.badRequest("This QR code is invalid. Ask the employee to generate a new code.", "QR_INVALID"); }
+    try { data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as typeof data; } catch { throw ApiError.badRequest("This QR code is invalid. Ask the employee to generate a new code.", "QR_INVALID"); }
     if (data.v !== 1 || !Types.ObjectId.isValid(data.employeeId) || !Types.ObjectId.isValid(data.branchId) || !["check-in", "check-out"].includes(data.mode) || Number.isNaN(new Date(data.expiresAt).getTime()) || new Date(data.expiresAt) <= new Date()) throw ApiError.badRequest("This QR code has expired. Ask the employee to generate a new code.", "QR_EXPIRED");
     const scope = await this.scope(userId, "manage_attendance"); this.assertBranch(scope, data.branchId);
     const employee = await Employee.findOne({ _id: oid(data.employeeId), status: "active" });
@@ -206,7 +216,7 @@ class AttendanceService {
         const lateMinutes = shift.snapshot ? Math.max(0, minuteDiff(now, shift.snapshot.startAt) - (settings?.lateGraceMinutes ?? 10)) : 0;
         return withTransaction(async (session) => {
           const [record] = await AttendanceRecord.create([{ employeeId: employee._id, branchId: oid(data.branchId), attendanceDate: shift.date, shift: shift.snapshot, checkInAt: now, checkInDevice: scanner, source: "ADMIN_QR_SCAN", status: "OPEN", approvalStatus: settings?.requireAdminApproval ? "PENDING" : "APPROVED", lateMinutes, breakMinutes: 0, riskFlags: !shift.snapshot ? ["NO_SCHEDULE"] : [], createdBy: oid(userId), updatedBy: oid(userId) }], { session });
-          await recordAudit({ context: audit, action: "attendance.qr_check_in", entityType: "AttendanceRecord", entityId: record._id, changes: { employeeId: employee.id, branchId: data.branchId, scanner } }, session); return record;
+          await recordAudit({ context: audit, action: "attendance.qr_check_in", entityType: "AttendanceRecord", entityId: record._id, changes: { employeeId: employee.id, branchId: data.branchId, scanner } }, session); await invalidatePayroll(record.employeeId, session); return record;
         });
       }
       const open = await AttendanceRecord.findOne({ employeeId: employee._id, status: "OPEN" });
@@ -216,7 +226,7 @@ class AttendanceService {
       return withTransaction(async (session) => {
         const record = await AttendanceRecord.findOneAndUpdate({ _id: open._id, status: "OPEN" }, { $set: { status: "COMPLETED", checkOutAt: now, checkOutDevice: scanner, breakMinutes, workedMinutes, earlyDepartureMinutes, overtimeMinutes, updatedBy: oid(userId), ...(earlyDepartureMinutes > 120 ? { approvalStatus: "PENDING" } : {}) }, ...(earlyDepartureMinutes > 120 ? { $addToSet: { riskFlags: "VERY_EARLY_DEPARTURE" } } : {}) }, { new: true, runValidators: true, session });
         if (!record) throw ApiError.conflict("Attendance was already checked out.", "ALREADY_CHECKED_OUT");
-        await recordAudit({ context: audit, action: "attendance.qr_check_out", entityType: "AttendanceRecord", entityId: record._id, changes: { scanner, workedMinutes } }, session); return record;
+        await recordAudit({ context: audit, action: "attendance.qr_check_out", entityType: "AttendanceRecord", entityId: record._id, changes: { scanner, workedMinutes } }, session); await invalidatePayroll(record.employeeId, session); return record;
       });
     } finally { await redisService.releaseLock(`attendance:${employee.id}`, lock); }
   }
@@ -245,16 +255,16 @@ class AttendanceService {
       const settings = await this.branchSettings(input.branchId);
       const device = await this.verifyDevice(employee._id, input.deviceId, input.deviceSecret, settings.requireApprovedDevice, audit);
       let evidence: ILocationEvidence | undefined;
-      if (!input.location && (mode === "check-in" || settings.requireLocation)) {
+      if (!input.location && settings.requireLocation) {
         throw ApiError.badRequest("A fresh GPS reading is required for this attendance action", "LOCATION_REQUIRED");
       }
-      try { if (input.location) evidence = this.evidence(input.location, settings, now); }
+      try { if (input.location && settings.requireLocation) evidence = this.evidence(input.location, settings, now); }
       catch (error) {
         await redisService.incrementWithExpiry(`attendance:failed-location:${employee.id}`, 86_400);
         throw error;
       }
       if (mode === "check-in") {
-        if (!evidence || !input.location) throw ApiError.badRequest("Check-in requires verified location", "LOCATION_REQUIRED");
+        if (settings.requireLocation && !evidence) throw ApiError.badRequest("Check-in requires verified location", "LOCATION_REQUIRED");
         if (await AttendanceRecord.exists({ employeeId: employee._id, status: "OPEN" })) throw ApiError.conflict("You are already checked in", "ALREADY_CHECKED_IN");
         const shift = await this.shift(employee._id, oid(input.branchId), now);
         if (await AttendanceRecord.exists({ employeeId: employee._id, branchId: oid(input.branchId), attendanceDate: shift.date })) {
@@ -269,7 +279,7 @@ class AttendanceService {
         const lateMinutes = shift.snapshot ? Math.max(0, minuteDiff(now, shift.snapshot.startAt) - settings.lateGraceMinutes) : 0;
         const recent = await AttendanceRecord.findOne({ employeeId: employee._id, checkOutAt: { $lt: now, $gt: new Date(now.getTime() - 4 * 3600000) } }).sort({ checkOutAt: -1 }).lean();
         const travelMinutes = recent?.checkOutAt ? minuteDiff(now, recent.checkOutAt) : 0;
-        const travelKm = recent?.checkOutLocation ? haversine(input.location, recent.checkOutLocation) / 1000 : 0;
+        const travelKm = evidence && recent?.checkOutLocation ? haversine(evidence, recent.checkOutLocation) / 1000 : 0;
         const failedLocationCount = await redisService.get<number>(`attendance:failed-location:${employee.id}`);
         const riskFlags = [device.status !== "approved" ? "UNAPPROVED_DEVICE" : "", !shift.snapshot ? "NO_SCHEDULE" : "", lateMinutes > 120 ? "VERY_LATE" : "",
           travelMinutes && travelKm / (travelMinutes / 60) > 160 ? "IMPOSSIBLE_TRAVEL" : "",
@@ -281,6 +291,7 @@ class AttendanceService {
             lateMinutes, breakMinutes: 0, riskFlags, employeeNote: input.note, createdBy: oid(userId), updatedBy: oid(userId) }], { session });
           await recordAudit({ context: audit, action: "attendance.check_in", entityType: "AttendanceRecord", entityId: record._id,
             changes: { branchId: input.branchId, location: evidence, deviceId: device.id, riskFlags } }, session);
+          await invalidatePayroll(record.employeeId, session);
           return record;
         });
       }
@@ -300,6 +311,7 @@ class AttendanceService {
         if (!record) throw ApiError.conflict("Attendance was already checked out", "ALREADY_CHECKED_OUT");
         await recordAudit({ context: audit, action: "attendance.check_out", entityType: "AttendanceRecord", entityId: record._id,
           changes: { location: evidence, deviceId: device.id, workedMinutes } }, session);
+        await invalidatePayroll(record.employeeId, session);
         return record;
       });
     } finally { await redisService.releaseLock(`attendance:${employee.id}`, lock); }
@@ -341,14 +353,33 @@ class AttendanceService {
     const scope = await this.scope(userId, "manage_attendance_settings");
     this.assertBranch(scope, branchId);
     if (!await Branch.exists({ _id: oid(branchId), isActive: true })) throw ApiError.notFound("Active branch not found");
-    if (!input) return BranchAttendanceSettings.findOne({ branchId: oid(branchId) }).lean();
+    if (!input) { const settings = await BranchAttendanceSettings.findOne({ branchId: oid(branchId) }).lean(); return settings ? withSettingsRevision(settings) : null; }
     if (!audit) throw ApiError.badRequest("Audit context is required for settings changes");
+    const parsed = branchAttendanceSettingsSchema.safeParse(input);
+    if (!parsed.success) throw ApiError.badRequest("Invalid attendance settings", parsed.error.issues, "VALIDATION_ERROR");
+    const { expectedRevision, ...changes } = parsed.data;
     return withTransaction(async (session) => {
       const before = await BranchAttendanceSettings.findOne({ branchId: oid(branchId) }).session(session).lean();
-      const after = await BranchAttendanceSettings.findOneAndUpdate({ branchId: oid(branchId) }, { $set: input, $setOnInsert: { branchId: oid(branchId) } }, { upsert: true, new: true, runValidators: true, session });
+      if (expectedRevision !== undefined && expectedRevision !== (before?.revision ?? 0)) throw ApiError.conflict("Attendance settings changed. Reload before saving.", "ATTENDANCE_SETTINGS_REVISION_CONFLICT");
+      // Pick configuration fields so persistence metadata is never accepted as policy input.
+      const stored = before ? Object.fromEntries(Object.keys(attendanceSettingsConfigurationSchema.shape).filter((key) => key in before).map((key) => [key, Reflect.get(before, key)])) : {};
+      const merged = attendanceSettingsConfigurationSchema.safeParse({ ...stored, ...changes });
+      if (!merged.success) throw ApiError.badRequest("Invalid merged attendance configuration", merged.error.issues, "VALIDATION_ERROR");
+      let after;
+      if (before) {
+        after = await BranchAttendanceSettings.findOneAndUpdate({ _id: before._id, revision: before.revision === undefined ? { $exists: false } : before.revision },
+          { $set: merged.data, $inc: { revision: 1 } }, { returnDocument: "after", runValidators: true, session });
+        if (!after) throw ApiError.conflict("Attendance settings changed. Reload before saving.", "ATTENDANCE_SETTINGS_REVISION_CONFLICT");
+      } else {
+        [after] = await BranchAttendanceSettings.create([{ branchId: oid(branchId), ...merged.data, revision: 1 }], { session });
+      }
       await recordAudit({ context: audit, action: "attendance.settings.updated", entityType: "BranchAttendanceSettings", entityId: after._id,
-        changes: { before, after: input } }, session);
+        changes: { before, after: after.toObject() } }, session);
+      await invalidatePayroll(undefined, session);
       return after;
+    }).catch((error: unknown) => {
+      if (error && typeof error === "object" && "code" in error && error.code === 11000) throw ApiError.conflict("Attendance settings were initialized elsewhere. Reload before saving.", "ATTENDANCE_SETTINGS_REVISION_CONFLICT");
+      throw error;
     });
   }
 
@@ -402,14 +433,16 @@ class AttendanceService {
     const checkInAt = new Date(input.checkInAt), checkOutAt = input.checkOutAt ? new Date(input.checkOutAt) : undefined;
     if (localDate(checkInAt) !== input.attendanceDate) throw ApiError.badRequest("Check-in date must match attendance date in salon timezone");
     if (checkOutAt && minuteDiff(checkOutAt, checkInAt) > 1440) throw ApiError.badRequest("A shift cannot exceed 24 hours");
+    const resolvedShift = await this.shift(employee._id, oid(input.branchId), checkInAt);
     return withTransaction(async (session) => {
       if (await AttendanceRecord.exists({ employeeId: employee._id, branchId: oid(input.branchId), attendanceDate: input.attendanceDate }).session(session)) throw ApiError.conflict("An attendance record already exists for this employee, date and branch");
       const [record] = await AttendanceRecord.create([{ employeeId: employee._id, branchId: oid(input.branchId), attendanceDate: input.attendanceDate,
-        checkInAt, checkOutAt, source: "ADMIN_MANUAL", status: checkOutAt ? "COMPLETED" : "OPEN", approvalStatus: "PENDING",
+        shift: resolvedShift.date === input.attendanceDate ? resolvedShift.snapshot : undefined, checkInAt, checkOutAt, source: "ADMIN_MANUAL", status: checkOutAt ? "COMPLETED" : "OPEN", approvalStatus: "PENDING",
         workedMinutes: checkOutAt ? minuteDiff(checkOutAt, checkInAt) : 0, riskFlags: ["ADMIN_MANUAL", "LOCATION_NOT_VERIFIED", "DEVICE_NOT_VERIFIED"],
         adminNote: input.adminNote, createdBy: oid(userId), updatedBy: oid(userId) }], { session });
       await recordAudit({ context: audit, action: "attendance.manual_created", entityType: "AttendanceRecord", entityId: record._id,
         changes: { reason: input.reason, newValues: input } }, session);
+      await invalidatePayroll(record.employeeId, session);
       return record;
     });
   }
@@ -421,14 +454,20 @@ class AttendanceService {
     const checkOutAt = input.checkOutAt === null ? undefined : input.checkOutAt ? new Date(input.checkOutAt) : previous.checkOutAt;
     if (!checkInAt || (checkOutAt && checkOutAt <= checkInAt)) throw ApiError.badRequest("Checkout must follow check-in");
     if (localDate(checkInAt) !== previous.attendanceDate) throw ApiError.badRequest("Correction cannot move the attendance date; create a new record instead");
+    const settings = await BranchAttendanceSettings.findOne({ branchId: previous.branchId }).lean();
+    const breaks = checkOutAt ? consumedBreakMinutes(previous.shift?.breaks, checkInAt, checkOutAt) : 0;
     return withTransaction(async (session) => {
       const record = await AttendanceRecord.findOneAndUpdate({ _id: oid(id), __v: (previous as { __v?: number }).__v }, { $set: {
         checkInAt, checkOutAt, source: "ADMIN_CORRECTION", status: checkOutAt ? "COMPLETED" : "OPEN", approvalStatus: "PENDING", adminNote: input.adminNote,
-        workedMinutes: checkOutAt ? Math.max(0, minuteDiff(checkOutAt, checkInAt) - previous.breakMinutes) : 0, updatedBy: oid(userId),
-      }, $addToSet: { riskFlags: { $each: ["ADMIN_CORRECTION", "TIMES_NOT_GPS_VERIFIED"] } }, $inc: { __v: 1 } }, { new: true, runValidators: true, session });
+        workedMinutes: checkOutAt ? Math.max(0, minuteDiff(checkOutAt, checkInAt) - breaks) : 0, breakMinutes: breaks,
+        lateMinutes: previous.shift ? Math.max(0, minuteDiff(checkInAt, previous.shift.startAt) - (settings?.lateGraceMinutes ?? 0)) : 0,
+        earlyDepartureMinutes: checkOutAt && previous.shift ? Math.max(0, minuteDiff(previous.shift.endAt, checkOutAt) - (settings?.checkoutGraceMinutes ?? 0)) : 0,
+        overtimeMinutes: checkOutAt && previous.shift ? Math.max(0, minuteDiff(checkOutAt, previous.shift.endAt) - (settings?.overtimeAfterMinutes ?? 0)) : 0, updatedBy: oid(userId),
+      }, ...(!checkOutAt ? { $unset: { checkOutAt: 1 } } : {}), $addToSet: { riskFlags: { $each: ["ADMIN_CORRECTION", "TIMES_NOT_GPS_VERIFIED"] } }, $inc: { __v: 1 } }, { new: true, runValidators: true, session });
       if (!record) throw ApiError.conflict("Record changed; reload before correcting");
       await recordAudit({ context: audit, action: "attendance.corrected", entityType: "AttendanceRecord", entityId: record._id,
         changes: { reason: input.reason, previousValues: previous, newValues: { checkInAt, checkOutAt, adminNote: input.adminNote } } }, session);
+      await invalidatePayroll(record.employeeId, session);
       return record;
     });
   }
@@ -447,6 +486,7 @@ class AttendanceService {
         changes: { previousValues: { approvalStatus: before.approvalStatus, adminNote: before.adminNote, decidedBy: before.decidedBy, decidedAt: before.decidedAt },
           newValues: { approvalStatus: record.approvalStatus, adminNote: record.adminNote, decidedBy: record.decidedBy, decidedAt: record.decidedAt },
           decision: input.decision, reason: input.remark } }, session);
+      await invalidatePayroll(record.employeeId, session);
       return record;
     });
   }

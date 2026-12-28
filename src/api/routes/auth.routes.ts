@@ -5,6 +5,7 @@ import {
   confirmEmail,
   forgotPassword,
   getMe,
+  getMyStaffAccess,
   googleLogin,
   listSessions,
   login,
@@ -18,6 +19,7 @@ import {
   revokeSession,
 } from "../controllers/auth.controller.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
+import { authorizeRoles } from "../middlewares/role.middleware.js";
 import {
   authRateLimiter,
   authRefreshRateLimiter,
@@ -83,6 +85,7 @@ router.patch(
   changePassword,
 );
 router.get("/me", authenticate, getMe);
+router.get("/me/staff-access", authenticate, authorizeRoles("admin", "employee"), getMyStaffAccess);
 
 router.post(
   "/password/forgot",

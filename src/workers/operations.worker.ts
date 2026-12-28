@@ -1,3 +1,4 @@
+import { refreshDraftPayroll } from "../services/payroll.service.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -59,7 +60,7 @@ let nextAttendanceCycleAt = 0;
 let attendanceBackfilled = false;
 const runAttendanceCycle = async () => {
   const outcome = await materializeMissedAttendance(attendanceBackfilled ? 2 : 31);
-  if (outcome !== "busy") attendanceBackfilled = true;
+  if (outcome !== "busy") { attendanceBackfilled = true; await refreshDraftPayroll(); }
   return outcome;
 };
 

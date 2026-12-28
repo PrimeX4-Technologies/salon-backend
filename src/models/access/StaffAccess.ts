@@ -3,6 +3,8 @@ import { Schema, type Types } from "mongoose";
 import { getOrCreateModel } from "../core/shared.js";
 
 export const STAFF_PERMISSIONS = [
+  "view_payroll", "manage_payroll", "manage_payroll_policy", "manage_compensation",
+  "adjust_payroll", "finalize_payroll", "export_payroll", "view_own_payroll",
   "manage_business",
   "manage_branches",
   "manage_staff",

@@ -1,3 +1,4 @@
+import { invalidatePayroll } from "./payroll-invalidation.js";
 import { Types, type ClientSession, type QueryFilter } from "mongoose";
 
 import type {
@@ -201,10 +202,8 @@ const requireEmployeeAtBranch = async (
   branchId: string,
   session?: ClientSession,
 ) => {
-  const [branch, employee] = await Promise.all([
-    requireBranch(branchId, session),
-    requireEmployee(employeeId, session),
-  ]);
+  const branch = await requireBranch(branchId, session);
+  const employee = await requireEmployee(employeeId, session);
   if (!employee.branchIds.some((id) => id.equals(branch._id))) {
     throw ApiError.conflict(
       "Employee is not assigned to this branch",
@@ -342,6 +341,7 @@ export const createEmployeeSchedule = async (
       });
       await assertNoActiveScheduleOverlap(schedule, undefined, session);
       await schedule.save({ session });
+            await invalidatePayroll(schedule.employeeId, session);
       await recordAudit(
         {
           context,
@@ -394,6 +394,7 @@ export const updateEmployeeSchedule = async (
       });
       await assertNoActiveScheduleOverlap(schedule, scheduleId, session);
       await schedule.save({ session });
+            await invalidatePayroll(schedule.employeeId, session);
       await recordAudit(
         {
           context,
@@ -425,6 +426,7 @@ export const archiveEmployeeSchedule = async (
       if (schedule.status === "archived") return;
       schedule.status = "archived";
       await schedule.save({ session });
+            await invalidatePayroll(schedule.employeeId, session);
       await recordAudit(
         {
           context,
@@ -600,6 +602,7 @@ export const requestMyTimeOff = async (
               requestedByUserId: objectId(userId),
             });
             await timeOff.save({ session });
+            await invalidatePayroll(timeOff.employeeId, session);
             await recordAudit(
               {
                 context,
@@ -669,6 +672,7 @@ export const cancelMyTimeOff = async (
             }
             timeOff.status = "cancelled";
             await timeOff.save({ session });
+            await invalidatePayroll(timeOff.employeeId, session);
             await recordAudit(
               {
                 context,
@@ -856,6 +860,7 @@ const decideTimeOff = async (
                 : undefined;
             }
             await timeOff.save({ session });
+            await invalidatePayroll(timeOff.employeeId, session);
             await recordAudit(
               {
                 context,
@@ -1105,6 +1110,7 @@ export const createCalendarBlock = async (
               : undefined,
           });
           await block.save({ session });
+          await invalidatePayroll(undefined, session);
           await recordAudit(
             {
               context,
@@ -1167,6 +1173,7 @@ export const updateCalendarBlock = (
         );
       }
       await block.save({ session });
+          await invalidatePayroll(undefined, session);
       await recordAudit(
         {
           context,
@@ -1201,6 +1208,7 @@ export const cancelCalendarBlock = (
         if (block.status === "cancelled") return;
         block.status = "cancelled";
         await block.save({ session });
+          await invalidatePayroll(undefined, session);
         await recordAudit(
           {
             context,
@@ -1226,13 +1234,11 @@ const validateResourceServices = async (
   if (uniqueIds.length === 0) return [];
 
   const ids = uniqueIds.map(objectId);
-  const [serviceCount, branchServiceCount] = await Promise.all([
-    Service.countDocuments({ _id: { $in: ids } }).session(session ?? null),
-    BranchService.countDocuments({
-      branchId,
-      serviceId: { $in: ids },
-    }).session(session ?? null),
-  ]);
+  const serviceCount = await Service.countDocuments({ _id: { $in: ids } }).session(session ?? null);
+  const branchServiceCount = await BranchService.countDocuments({
+    branchId,
+    serviceId: { $in: ids },
+  }).session(session ?? null);
   if (serviceCount !== ids.length) {
     throw ApiError.badRequest(
       "One or more linked services do not exist",

@@ -15,3 +15,5 @@ export * from "./scheduling/index.js";
 export * from "./staff/index.js";
 
 export * from "./core/pricing.js";
+
+export * from "./payroll/index.js";

@@ -42,8 +42,8 @@ const collectRefs = (value: unknown, refs: string[] = []): string[] => {
 describe("OpenAPI contract", () => {
   it("documents every Express API route plus the four system checks", () => {
     // Includes all Express API operations plus the four system checks.
-    expect(operations).toHaveLength(234);
-    expect(new Set(operations.map(({ key }) => key)).size).toBe(234);
+    expect(operations).toHaveLength(249);
+    expect(new Set(operations.map(({ key }) => key)).size).toBe(249);
   });
 
   it("contains only resolvable local component references", () => {
@@ -80,6 +80,7 @@ describe("OpenAPI contract", () => {
           continue;
         }
         const responseContent = response.content as JsonObject;
+        if (key === "get /api/v1/admin/payroll/export") { expect(responseContent).toHaveProperty("text/csv"); continue; }
         if (key === "get /api/v1/admin/attendance/export") {
           expect(responseContent).toHaveProperty("text/csv");
           expect(responseContent).toHaveProperty("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

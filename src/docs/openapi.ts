@@ -72,6 +72,7 @@ const authRoutes: ApiRoute[] = [
     summary: "Change password for the authenticated user",
     bodySchema: "ChangePasswordInput",
   },
+  { method: "get", path: "/api/v1/auth/me/staff-access", tag: "Auth", summary: "Get own effective staff permissions and branch access", security: "staff" },
   { method: "get", path: "/api/v1/auth/me", tag: "Auth", summary: "Get current user" },
   {
     method: "post",
@@ -315,7 +316,7 @@ const bookingRoutes: ApiRoute[] = [
 ];
 
 const adminRoutes: ApiRoute[] = [
-  { method: "post", path: "/api/v1/admin/business/bootstrap", tag: "Business Admin", summary: "Bootstrap single-salon business profile and first branch", security: "admin", bodySchema: "GenericJsonBody", statusCode: 201 },
+  { method: "post", path: "/api/v1/admin/business/bootstrap", tag: "Business Admin", summary: "Initialize or atomically complete business setup", security: "admin", bodySchema: "GenericJsonBody", statusCode: 201 },
   { method: "get", path: "/api/v1/admin/business/profile", tag: "Business Admin", summary: "Get business profile", security: "staff" },
   { method: "put", path: "/api/v1/admin/business/profile", tag: "Business Admin", summary: "Update business profile", security: "staff", bodySchema: "GenericJsonBody" },
   { method: "get", path: "/api/v1/admin/business/settings", tag: "Business Admin", summary: "Get business settings", security: "staff" },
@@ -491,7 +492,25 @@ const galleryRoutes: ApiRoute[] = [
   { method: "delete", path: "/api/v1/admin/gallery/{imageId}", tag: "Gallery Admin", summary: "Delete a gallery image", security: "admin" },
 ];
 
+const payrollRoutes: ApiRoute[] = [
+  { method: "get", path: "/api/v1/admin/payroll/policy", tag: "Payroll", summary: "GET payroll policy", security: "admin" },
+  { method: "put", path: "/api/v1/admin/payroll/policy", tag: "Payroll", summary: "PUT payroll policy", security: "admin", bodySchema: "PayrollPolicyInput" },
+  { method: "get", path: "/api/v1/admin/payroll/employees/{employeeId}/compensation", tag: "Payroll", summary: "GET payroll employees/{employeeId}/compensation", security: "admin" },
+  { method: "put", path: "/api/v1/admin/payroll/employees/{employeeId}/compensation", tag: "Payroll", summary: "PUT payroll employees/{employeeId}/compensation", security: "admin", bodySchema: "CompensationInput" },
+  { method: "get", path: "/api/v1/admin/payroll/monthly", tag: "Payroll", summary: "GET payroll monthly", security: "admin", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/admin/payroll/monthly/{employeeId}", tag: "Payroll", summary: "GET payroll monthly/{employeeId}", security: "admin", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/admin/payroll/deductions", tag: "Payroll", summary: "GET payroll deductions", security: "admin", query: ["month", "employeeId", "page", "limit"] },
+  { method: "post", path: "/api/v1/admin/payroll/recalculate", tag: "Payroll", summary: "POST payroll recalculate", security: "admin", bodySchema: "PayrollRecalculateInput" },
+  { method: "post", path: "/api/v1/admin/payroll/deductions/{id}/adjust", tag: "Payroll", summary: "POST payroll deductions/{id}/adjust", security: "admin", bodySchema: "PayrollAdjustmentInput" },
+  { method: "post", path: "/api/v1/admin/payroll/monthly/finalize", tag: "Payroll", summary: "POST payroll monthly/finalize", security: "admin", bodySchema: "PayrollFinalizeInput" },
+  { method: "get", path: "/api/v1/admin/payroll/export", tag: "Payroll", summary: "GET payroll export", security: "admin", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/employees/me/payroll/summary", tag: "Payroll", summary: "View own payroll summary", security: "employee", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/employees/me/payroll/deductions", tag: "Payroll", summary: "View own payroll deductions", security: "employee", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/employees/me/payroll/history", tag: "Payroll", summary: "View own payroll history", security: "employee", query: ["month", "employeeId", "page", "limit"] },
+];
+
 const routes = [
+  ...payrollRoutes,
   ...authRoutes,
   ...publicRoutes,
   ...customerRoutes,
@@ -600,6 +619,14 @@ const bodySchemaByOperation: Partial<Record<OperationKey, InputSchemaName>> = {
 };
 
 const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
+  "/api/v1/admin/payroll/monthly": "PayrollQuery",
+  "/api/v1/admin/payroll/monthly/{employeeId}": "PayrollQuery",
+  "/api/v1/admin/payroll/deductions": "PayrollQuery",
+  "/api/v1/admin/payroll/export": "PayrollQuery",
+  "/api/v1/employees/me/payroll/summary": "PayrollQuery",
+  "/api/v1/employees/me/payroll/deductions": "PayrollQuery",
+  "/api/v1/employees/me/payroll/history": "PayrollQuery",
+
   "/api/v1/public/gallery": "PublicGalleryListQuery",
   "/api/v1/admin/gallery": "AdminGalleryListQuery",
   "/api/v1/employees/me/attendance/history": "AttendanceListQuery",
@@ -654,6 +681,7 @@ const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
 };
 
 const paginatedQuerySchemas = new Set<InputSchemaName>([
+  "PayrollQuery",
   "PublicGalleryListQuery",
   "AdminGalleryListQuery",
   "AttendanceListQuery",
@@ -714,6 +742,8 @@ const idempotentOperations = new Set<OperationKey>([
 ]);
 
 const unpaginatedArrayOperations = new Set<OperationKey>([
+  "get /api/v1/admin/payroll/policy",
+  "get /api/v1/admin/payroll/employees/{employeeId}/compensation",
   "post /api/v1/admin/gallery/bulk",
   "get /api/v1/employees/me/attendance/devices",
   "get /api/v1/employees/{employeeId}/skills",
@@ -742,8 +772,28 @@ interface ResponseShape {
   key?: string;
 }
 
+const payrollContractDescription = (route: ApiRoute): string => {
+  const path = route.path;
+  if (path.endsWith("/history")) return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage), month descending. Omitted month returns all stored months; supplying month selects that historical month. No recalculation.";
+  if (path.endsWith("/deductions")) return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction employment-eligible days (inclusive hireDate/terminationDate; unknown bounds remain unbounded), ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.";
+  if (path.endsWith("/monthly") && route.method === "get") return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage), employeeId ascending. Reads persisted summaries only; empty data is valid. An uncalculated draft may omit totals/calculatedAt; no financial values are fabricated.";
+  if (path.endsWith("/summary") || path.endsWith("/monthly/{employeeId}")) return "Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state. New calculations expose earningsSnapshot with explicit employment bounds, eligible calendar-day count and contractual rate segments, separate from totals.basicMonthlyMinor/allowanceMinor (calculated monthly earnings). Legacy finalized records may omit this snapshot.";
+  if (path.endsWith("/finalize")) return "Requires employeeId, month and current expectedRevision. Only completed system-local months may finalize. Requires an existing calculated draft, unchanged source fingerprint, no totals.review blockers and enabled applicable policies. Stale revision/missing calculation/finalized record: 409 PAYROLL_REVISION_CONFLICT; changed sources, review blockers, disabled policy or unfinished month: 409. Recalculate and resolve reviews before retrying; finalized payroll cannot be adjusted or recalculated.";
+  if (path.endsWith("/adjust")) return "Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY MID_MONTH_ALLOWANCE_CHANGE_REVIEW and MID_MONTH_ALLOWANCE_POLICY_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.";
+  if (path.endsWith("/policy")) return "Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Optional allowanceProrationMode full/calendar_days controls the monthly allowance pool; optional allowanceChangeMode review/weighted controls effective-rate changes within employment. Legacy absent fields mean full/review; writes omitting these fields preserve the latest configured modes. Weighted full divides the sum of daily rates by eligible employment days; calendar_days divides by all calendar days. A mid-month mode switch still requires source policy review. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.";
+  if (path.endsWith("/compensation")) return "GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional: when present, including zero, it overrides the company allowance for that effective date; absence falls back to the company policy. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.";
+  if (path.endsWith("/recalculate")) return "Requires employeeId and month. Returns a single calculated summary. Finalized records reject recalculation with 409 PAYROLL_FINALIZED; revisions and source reviews are preserved by the existing calculation engine.";
+  return "";
+};
+
 const responseShapeFor = (route: ApiRoute): ResponseShape => {
   const { path, method } = route;
+  if (path.includes("/payroll/")) {
+    if (path.endsWith("/policy")) return { schema: "PayrollPolicy" };
+    if (path.endsWith("/compensation")) return { schema: "EmployeeCompensation" };
+    if (path.endsWith("/deductions") || path.endsWith("/adjust")) return { schema: "EmployeeDeduction" };
+    return { schema: "MonthlyPayrollSummary" };
+  }
 
   if (path.startsWith("/api/v1/public/gallery") || path.startsWith("/api/v1/admin/gallery")) {
     return { schema: "GalleryImage" };
@@ -762,6 +812,7 @@ const responseShapeFor = (route: ApiRoute): ResponseShape => {
 
   if (["/health", "/healthz"].includes(path)) return { schema: "Health" };
   if (["/ready", "/readyz"].includes(path)) return { schema: "Readiness" };
+  if (path === "/api/v1/auth/me/staff-access") return { schema: "SelfStaffAccess" };
   if (path.startsWith("/api/v1/auth")) {
     if (["/api/v1/auth/register/customer", "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/refresh", "/api/v1/auth/password"].includes(path)) {
       return { schema: "AuthResult" };
@@ -1085,6 +1136,18 @@ const systemRoutes: ApiRoute[] = [
 
 const documentedRoutes = [...systemRoutes, ...routes];
 
+const payrollPermissionFor = (route: ApiRoute): string | undefined => {
+  if (route.path.startsWith("/api/v1/employees/me/payroll/")) return "view_own_payroll";
+  if (!route.path.startsWith("/api/v1/admin/payroll/")) return undefined;
+  if (route.path.endsWith("/policy")) return "manage_payroll_policy";
+  if (route.path.endsWith("/compensation")) return "manage_compensation";
+  if (route.path.endsWith("/adjust")) return "adjust_payroll";
+  if (route.path.endsWith("/finalize")) return "finalize_payroll";
+  if (route.path.endsWith("/recalculate")) return "manage_payroll";
+  if (route.path.endsWith("/export")) return "export_payroll";
+  return "view_payroll";
+};
+
 const attendancePermissionFor = (route: ApiRoute): string | undefined => {
   if (route.path.startsWith("/api/v1/employees/me/attendance/")) return "view_own_attendance";
   if (!route.path.startsWith("/api/v1/admin/attendance")) return undefined;
@@ -1112,7 +1175,7 @@ for (const route of documentedRoutes) {
   const bodySchemaName = resolveBodySchema(route);
   const requestBody = requestBodyFor(route, bodySchemaName);
   const paginated = querySchemaName
-    ? paginatedQuerySchemas.has(querySchemaName) && !route.path.endsWith("/statistics") && !route.path.endsWith("/export")
+    ? paginatedQuerySchemas.has(querySchemaName) && !route.path.endsWith("/statistics") && !route.path.endsWith("/export") && !route.path.endsWith("/summary") && !route.path.endsWith("/monthly/{employeeId}")
     : false;
   const arrayResponse = unpaginatedArrayOperations.has(key);
   const noContent = noContentOperations.has(key);
@@ -1130,6 +1193,13 @@ for (const route of documentedRoutes) {
       .filter((parameter) => !route.path.includes("/attendance") || route.query?.includes(parameter.name))
       .map((parameter) => route.path.includes("/attendance") && attendanceQueryDescriptions[parameter.name]
         ? { ...parameter, description: attendanceQueryDescriptions[parameter.name] }
+        : route.path.includes("/payroll/") ? { ...parameter, description: parameter.name === "month"
+          ? (route.path.endsWith("/history") ? "Optional historical YYYY-MM; omitted returns all persisted months." : "Local calendar YYYY-MM, including historical months. Defaults to the current system-local month.")
+          : parameter.name === "employeeId"
+            ? (route.path.includes("/employees/me/") ? "Optional identity assertion: must equal the authenticated employee's ID; another employee is forbidden." : route.path.endsWith("/{employeeId}") ? "Legacy accepted query parameter; path employeeId determines identity." : "Optional exact employee filter, subject to full employee branch access.")
+            : route.path.endsWith("/export") || route.path.endsWith("/summary") || route.path.endsWith("/{employeeId}")
+              ? "Legacy accepted parameter; ignored by this non-paginated operation."
+              : parameter.description }
         : parameter),
     ...(idempotentOperations.has(key)
       ? [{ $ref: route.path.startsWith("/api/v1/employees/me/attendance/")
@@ -1168,6 +1238,10 @@ for (const route of documentedRoutes) {
     500: errorResponse("Unexpected internal server error", rateLimited),
     503: errorResponse("MongoDB, Redis, provider, configuration, or request-protection dependency unavailable", rateLimited),
   };
+  if (route.path === "/api/v1/admin/business/bootstrap") {
+    responses["409"] = errorResponse("BUSINESS_ALREADY_BOOTSTRAPPED: profile, settings and a consistent active primary branch already exist. No records changed.", rateLimited);
+    responses["422"] = errorResponse("BUSINESS_BOOTSTRAP_INCONSISTENT: ambiguous singleton keys/records, missing or conflicting primary branch/reference, inactive primary, incompatible single-branch mode or an unresolved duplicate record. error.details.reason identifies the condition. No records changed.", rateLimited);
+  }
   if (route.path === "/api/v1/admin/attendance/export") {
     responses["200"] = { description: "Streaming attendance download (not wrapped in the JSON success envelope)", headers: {
       ...commonResponseHeaders(true),
@@ -1178,6 +1252,7 @@ for (const route of documentedRoutes) {
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { schema: { type: "string", format: "binary" } },
     } };
   }
+  if (route.path === "/api/v1/admin/payroll/export") responses["200"] = { description: "UTF-8 CSV (text/csv; charset=utf-8), without JSON envelope, for every matching stored summary. Sorted by employeeId ascending; month and employeeId filters match the monthly list, branch scope enforced. Pagination is ignored. Columns: employeeId,month,status,basicMinor,allowanceMinor,basicDeductionMinor,allowanceDeductionMinor,fineMinor,totalDeductionMinor,adjustedSalaryMinor. Integer minor units; unavailable totals are empty cells, never invented zeroes.", headers: { ...commonResponseHeaders(true), "Content-Disposition": { schema: { type: "string" }, description: 'attachment; filename="payroll-YYYY-MM.csv"' }, "Cache-Control": { schema: { type: "string" }, description: "private, no-store" } }, content: { "text/csv": { schema: { type: "string", format: "binary" } } } };
   if (route.path === "/ready" || route.path === "/readyz") {
     responses["503"] = {
       description: "One or more required dependencies are not ready.",
@@ -1203,7 +1278,10 @@ for (const route of documentedRoutes) {
   const operation = {
     tags: [route.tag],
     summary: route.summary,
-    ...(attendancePermissionFor(route) ? { description: `Requires the \`${attendancePermissionFor(route)}\` staff permission and access to the requested branch.` } : {}),
+    ...(route.path === "/api/v1/admin/business/bootstrap" ? { description: "Requires admin role, manage_business permission and all-branch access. Uses one replica-set transaction to create only missing profile, primary branch and settings, with an audit entry. Returns 201 with the existing BusinessBootstrapResult envelope when initialization/completion succeeds. Existing profile/settings/branch values, IDs and working hours are preserved; input for an existing record is ignored after normal request validation. Required profile name/slug and primaryBranch name/code remain required for client compatibility. Reuses the sole active isPrimary branch; saved settings.primaryBranchId must agree. Creates a branch only when no branches or settings exist. Defaults/input settings apply only when creating settings; multiple active branches require multiple mode. Refuses ambiguous legacy singleton keys, missing/conflicting primary references or inactive primaries with 422 BUSINESS_BOOTSTRAP_INCONSISTENT. Returns 409 BUSINESS_ALREADY_BOOTSTRAPPED only for a complete, consistent state. Concurrent unique-index races are rechecked in a fresh transaction; failures roll back all new records and audit. Branch hours, attendance settings and payroll are not initialized or changed by this operation." } : {}),
+    ...(payrollPermissionFor(route) ? { description: `Requires the \`${payrollPermissionFor(route)}\` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. ${payrollContractDescription(route)}` } : {}),
+    ...(route.path === "/api/v1/auth/me/staff-access" ? { description: "Authenticated admin/employee self-access only; no granular staff-management permission required. Returns {success:true,data:{access:StaffAccess|null}}. Only the caller's active access record is returned; missing, invited, suspended or revoked access returns null (no effective grants). Does not accept a target user. Customer roles are forbidden." } : {}),
+    ...(attendancePermissionFor(route) ? { description: `Requires the \`${attendancePermissionFor(route)}\` staff permission and access to the requested branch.${route.path.endsWith("/settings") ? " GET returns null until initialized; successful GET/PUT use the JSON success envelope with data:AttendanceSettings (GET alone nullable). PUT initializes with explicit lateGraceMinutes and all four booleans, then supports partial updates preserving omissions. Initial defaults: radiusMeters=100, maximumAccuracyMeters=50, maxApprovedDevices=2, earlyCheckInMinutes=60, checkoutGraceMinutes=10, overtimeAfterMinutes=15, holidayDates=[]. No coordinate defaults. requireLocation=true requires valid coordinates and geofence in the merged configuration; invalid input or merged state returns 400 VALIDATION_ERROR. Send optional expectedRevision from GET (0 for unconfigured/legacy, 1 after initialization) for atomic stale-edit rejection: 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT, including concurrent initialization. Legacy writes without a revision remain accepted but cannot detect an already stale client snapshot. Production saves, audits and payroll invalidation are transactional; finalized payroll is unchanged." : ""}` } : {}),
     operationId: `${route.method}_${route.path
       .replace(/^\/api\/v1\//, "")
       .replace(/^\//, "")
@@ -1257,6 +1335,7 @@ export const openApiDocument = {
     { name: "Notifications", description: "Self-service notification preferences and push subscriptions" },
     { name: "Notifications Admin", description: "Notification queue and template management" },
     { name: "Integrations", description: "Optional external ERP/POS connector and sync metadata" },
+    { name: "Payroll", description: "Confidential effective-dated compensation and draft/finalized attendance payroll. All monetary values are integer minor units. Branch grace settings remain authoritative. Draft refresh runs in the attendance worker; finalize requires expectedRevision and a completed local month." },
     { name: "Operations", description: "Audit and transactional outbox operations" },
   ],
   paths,

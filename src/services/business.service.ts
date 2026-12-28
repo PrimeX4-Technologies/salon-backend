@@ -297,17 +297,44 @@ export const updateBusinessSettings = async (
   );
 };
 
-export const bootstrapBusiness = async (
+const incompleteBootstrapState = (reason: string) => new ApiError(
+  422,
+  "Business initialization is ambiguous or inconsistent; resolve existing records before retrying",
+  { code: "BUSINESS_BOOTSTRAP_INCONSISTENT", details: { reason } },
+);
+
+const completeBusinessBootstrap = async (
   input: BusinessBootstrapInput,
   context: AuditActorContext,
 ) =>
   withTransaction(async (session) => {
-    const [profileExists, settingsExists, branchExists] = await Promise.all([
-      BusinessProfile.exists({ singletonKey: BUSINESS_SINGLETON_KEY }).session(session),
-      BusinessSettings.exists({ singletonKey: BUSINESS_SINGLETON_KEY }).session(session),
-      Branch.exists({}).session(session),
-    ]);
-    if (profileExists || settingsExists || branchExists) {
+    // Use raw singleton keys: hydration defaults must not disguise legacy records
+    // lacking the key. Every command on this session is awaited sequentially.
+    const profiles = await BusinessProfile.find({}).limit(2).session(session).lean();
+    const settingsRecords = await BusinessSettings.find({}).limit(2).session(session).lean();
+    if (profiles.length > 1 || profiles.some((record) => record.singletonKey !== BUSINESS_SINGLETON_KEY)) {
+      throw incompleteBootstrapState("PROFILE_SINGLETON_CONFLICT");
+    }
+    if (settingsRecords.length > 1 || settingsRecords.some((record) => record.singletonKey !== BUSINESS_SINGLETON_KEY)) {
+      throw incompleteBootstrapState("SETTINGS_SINGLETON_CONFLICT");
+    }
+    const existingProfile = profiles[0];
+    const existingSettings = settingsRecords[0];
+    const primaryBranches = await Branch.find({ isPrimary: true }).limit(2).session(session).lean();
+    if (primaryBranches.length > 1) throw incompleteBootstrapState("MULTIPLE_PRIMARY_BRANCHES");
+    const existingBranch = primaryBranches[0];
+    if (existingSettings && (!existingBranch || String(existingSettings.primaryBranchId) !== String(existingBranch._id))) {
+      throw incompleteBootstrapState("PRIMARY_BRANCH_REFERENCE_CONFLICT");
+    }
+    if (existingBranch && !existingBranch.isActive) throw incompleteBootstrapState("PRIMARY_BRANCH_INACTIVE");
+    if (!existingBranch && await Branch.exists({}).session(session)) {
+      throw incompleteBootstrapState("PRIMARY_BRANCH_MISSING");
+    }
+    const branchMode = existingSettings?.branchMode ?? input.settings?.branchMode ?? "single";
+    if (branchMode === "single" && await Branch.countDocuments({ isActive: true }).session(session) > 1) {
+      throw incompleteBootstrapState("SINGLE_BRANCH_MODE_CONFLICT");
+    }
+    if (existingProfile && existingSettings && existingBranch) {
       throw ApiError.conflict(
         "Business bootstrap has already been completed",
         undefined,
@@ -315,30 +342,16 @@ export const bootstrapBusiness = async (
       );
     }
 
-    const [profile] = await BusinessProfile.create(
-      [{ ...input.profile, singletonKey: BUSINESS_SINGLETON_KEY }],
-      { session },
-    );
-    const [branch] = await Branch.create(
-      [
-        {
-          ...input.primaryBranch,
-          isPrimary: true,
-          isActive: true,
-        },
-      ],
-      { session },
-    );
-    const [settings] = await BusinessSettings.create(
-      [
-        {
-          ...input.settings,
-          singletonKey: BUSINESS_SINGLETON_KEY,
-          primaryBranchId: branch._id,
-        },
-      ],
-      { session },
-    );
+    // Existing records are returned, never saved or patched from bootstrap input.
+    const profile = existingProfile ?? (await BusinessProfile.create(
+      [{ ...input.profile, singletonKey: BUSINESS_SINGLETON_KEY }], { session },
+    ))[0];
+    const branch = existingBranch ?? (await Branch.create(
+      [{ ...input.primaryBranch, isPrimary: true, isActive: true }], { session },
+    ))[0];
+    const settings = existingSettings ?? (await BusinessSettings.create(
+      [{ ...input.settings, singletonKey: BUSINESS_SINGLETON_KEY, primaryBranchId: branch._id }], { session },
+    ))[0];
     await recordAudit(
       {
         context,
@@ -350,12 +363,35 @@ export const bootstrapBusiness = async (
           settingsId: settings._id.toString(),
           branchMode: settings.branchMode,
           currency: settings.currency,
+          createdRecords: [!existingProfile && "profile", !existingBranch && "branch", !existingSettings && "settings"].filter(Boolean),
+          reusedRecords: [existingProfile && "profile", existingBranch && "branch", existingSettings && "settings"].filter(Boolean),
         },
       },
       session,
     );
     return { profile, branch, settings };
   });
+
+export const bootstrapBusiness = async (
+  input: BusinessBootstrapInput,
+  context: AuditActorContext,
+) => {
+  // Concurrent initializers may collide on a unique singleton/primary index.
+  // Abort first, then inspect a fresh snapshot once; never replay non-atomically.
+  try {
+    return await completeBusinessBootstrap(input, context);
+  } catch (error) {
+    if (!(error instanceof Error) || !("code" in error) || error.code !== 11000) throw error;
+  }
+  try {
+    return await completeBusinessBootstrap(input, context);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === 11000) {
+      throw incompleteBootstrapState("DUPLICATE_RECORD_CONFLICT");
+    }
+    throw error;
+  }
+};
 
 export const getBusinessOverview = async () => {
   const [profile, settings, branches] = await Promise.all([
@@ -434,13 +470,11 @@ export const createBranch = async (
     branchIds,
     async (guard) =>
       withTransaction(async (session) => {
-        const [branchCount, activeBranchCount, settings] = await Promise.all([
-          Branch.countDocuments({}).session(session),
-          Branch.countDocuments({ isActive: true }).session(session),
-          BusinessSettings.findOne({
-            singletonKey: BUSINESS_SINGLETON_KEY,
-          }).session(session),
-        ]);
+        const branchCount = await Branch.countDocuments({}).session(session);
+        const activeBranchCount = await Branch.countDocuments({ isActive: true }).session(session);
+        const settings = await BusinessSettings.findOne({
+          singletonKey: BUSINESS_SINGLETON_KEY,
+        }).session(session);
         const mustBePrimary = branchCount === 0;
         const willBeActive = input.isActive ?? true;
         const makePrimary = mustBePrimary || input.isPrimary === true;
@@ -555,14 +589,10 @@ export const updateBranch = async (
         );
       }
       if (input.isActive === true && !branch.isActive) {
-        const [settings, otherActiveBranches] = await Promise.all([
-          BusinessSettings.findOne({ singletonKey: BUSINESS_SINGLETON_KEY })
-            .select("branchMode")
-            .session(session),
-          Branch.countDocuments({ _id: { $ne: branch._id }, isActive: true }).session(
-            session,
-          ),
-        ]);
+        const settings = await BusinessSettings.findOne({ singletonKey: BUSINESS_SINGLETON_KEY })
+          .select("branchMode")
+          .session(session);
+        const otherActiveBranches = await Branch.countDocuments({ _id: { $ne: branch._id }, isActive: true }).session(session);
         if (settings?.branchMode === "single" && otherActiveBranches > 0) {
           throw ApiError.conflict(
             "Enable multiple-branch mode before activating another branch",

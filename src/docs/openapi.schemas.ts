@@ -1,3 +1,5 @@
+import { STAFF_PERMISSIONS } from "../models/access/StaffAccess.js";
+import * as payroll from "../validation/payroll.schemas.js";
 import { z, type ZodType } from "zod";
 import * as attendance from "../validation/attendance.schemas.js";
 import {
@@ -154,11 +156,15 @@ const convertZodSchema = (schema: ZodType): OpenApiSchema => {
  * This keeps Swagger/Postman field constraints in lockstep with Express.
  */
 const zodInputSchemas = {
+  PayrollPolicyInput: payroll.policySchema, CompensationInput: payroll.compensationSchema,
+  PayrollQuery: payroll.payrollQuerySchema, PayrollRecalculateInput: payroll.recalculateSchema,
+  PayrollFinalizeInput: payroll.finalizeSchema, PayrollAdjustmentInput: payroll.adjustmentSchema,
   AttendanceActionInput: attendance.attendanceActionSchema,
   AttendanceDeviceRegisterInput: attendance.deviceRegisterSchema,
   AttendanceDeviceUpdateInput: attendance.deviceUpdateSchema,
   AttendanceOwnDeviceUpdateInput: attendance.ownDeviceUpdateSchema,
   AttendanceSettingsInput: attendance.branchAttendanceSettingsSchema,
+  AttendanceSettingsConfiguration: attendance.attendanceSettingsConfigurationSchema,
   AttendanceListQuery: attendance.attendanceListSchema,
   AttendanceDeviceListQuery: attendance.attendanceDeviceListSchema,
   AttendanceExportQuery: attendance.attendanceExportSchema,
@@ -299,6 +305,15 @@ export const inputSchemas = Object.fromEntries(
   ]),
 ) as Record<InputSchemaName, OpenApiSchema>;
 
+inputSchemas.AttendanceSettingsInput.description = "Partial update, or initialization requiring explicit lateGraceMinutes, enabled, requireLocation, requireApprovedDevice and requireAdminApproval. Omitted fields preserve existing values. Only initial omissions receive defaults from AttendanceSettingsConfiguration. Coordinates have no default and must exist in the merged configuration when requireLocation=true; a partial enable can reuse valid saved coordinates. Empty requests and invalid merged configuration return 400 VALIDATION_ERROR. null is not an omission and is rejected. expectedRevision is optional for compatibility; send it to reject stale edits atomically with 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT.";
+inputSchemas.AttendanceSettingsInput.anyOf = Object.keys(attendance.attendanceSettingsConfigurationSchema.shape).map((key) => ({ required: [key] }));
+inputSchemas.AttendanceSettingsConfiguration.description = "Merged configuration validation, not a separate endpoint. Initialization requires the five required policy fields. Defaults apply only to initially omitted fields. When requireLocation=true, latitude and longitude must be provided or already persisted; coordinates are finite, bounded, optional otherwise, never defaulted. Valid real coordinates of 0,0 are permitted and never used as a sentinel.";
+const conditionalAttendanceLocation = [
+  { properties: { requireLocation: { const: false } }, required: ["requireLocation"] },
+  { properties: { requireLocation: { const: true } }, required: ["requireLocation", "latitude", "longitude"] },
+];
+inputSchemas.AttendanceSettingsConfiguration.anyOf = conditionalAttendanceLocation;
+
 const objectId = {
   type: "string",
   pattern: "^[a-fA-F0-9]{24}$",
@@ -434,22 +449,7 @@ const userSchema = {
   additionalProperties: false,
 } satisfies OpenApiSchema;
 
-const staffPermissions = [
-  "manage_business",
-  "manage_settings",
-  "manage_branches",
-  "manage_catalog",
-  "view_customers",
-  "manage_customers",
-  "manage_staff",
-  "manage_schedules",
-  "manage_bookings",
-  "view_booking_payments",
-  "manage_notifications",
-  "manage_integrations",
-  "view_own_attendance", "manage_attendance", "approve_attendance", "export_attendance",
-  "manage_attendance_settings", "manage_attendance_devices",
-] as const;
+const staffPermissions = STAFF_PERMISSIONS;
 
 export const responseSchemas: Record<string, OpenApiSchema> = {
   GalleryImage: documentSchema(
@@ -517,13 +517,12 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
     createdAt: dateTime, updatedAt: dateTime,
   }, required: ["_id", "employeeId", "deviceId", "label", "status", "firstSeenAt", "lastSeenAt", "createdAt", "updatedAt"], additionalProperties: true },
   AttendanceSettings: { type: "object", properties: {
-    _id: objectId, branchId: objectId, latitude: { type: "number" }, longitude: { type: "number" },
-    radiusMeters: { type: "integer" }, maximumAccuracyMeters: { type: "integer" }, enabled: { type: "boolean" },
-    requireLocation: { type: "boolean" }, requireApprovedDevice: { type: "boolean" }, requireAdminApproval: { type: "boolean" },
-    maxApprovedDevices: { type: "integer" }, earlyCheckInMinutes: { type: "integer" }, lateGraceMinutes: { type: "integer" },
-    checkoutGraceMinutes: { type: "integer" }, overtimeAfterMinutes: { type: "integer" },
-    holidayDates: { type: "array", items: localDate }, createdAt: dateTime, updatedAt: dateTime,
-  }, required: ["_id", "branchId", "latitude", "longitude", "radiusMeters", "maximumAccuracyMeters", "enabled", "requireLocation", "requireApprovedDevice", "requireAdminApproval", "maxApprovedDevices", "earlyCheckInMinutes", "lateGraceMinutes", "checkoutGraceMinutes", "overtimeAfterMinutes", "holidayDates", "createdAt", "updatedAt"], additionalProperties: true },
+    ...convertZodSchema(attendance.attendanceSettingsConfigurationSchema).properties as Record<string, OpenApiSchema>,
+    _id: objectId, branchId: objectId, revision: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "0 for legacy settings until first update; new initialization returns 1. Increments atomically on each update. Send as expectedRevision to detect stale edits." },
+    createdAt: dateTime, updatedAt: dateTime,
+  }, required: ["_id", "branchId", "revision", "radiusMeters", "maximumAccuracyMeters", "enabled", "requireLocation", "requireApprovedDevice", "requireAdminApproval", "maxApprovedDevices", "earlyCheckInMinutes", "lateGraceMinutes", "checkoutGraceMinutes", "overtimeAfterMinutes", "holidayDates", "createdAt", "updatedAt"], additionalProperties: true,
+  anyOf: conditionalAttendanceLocation,
+  description: "Persisted settings. Coordinates may be absent when requireLocation=false; absent coordinates are never represented by fabricated zeroes or null. Defaults apply only to omitted initial settings; existing values are preserved on partial updates." },
   AttendanceState: { type: "object", properties: {
     employee: ref("Employee"), state: { type: "string", enum: ["NOT_CHECKED_IN", "CHECKED_IN", "CHECKED_OUT", "MISSED", "ON_LEAVE"] },
     record: nullable(ref("AttendanceRecord")), currentWorkedMinutes: { type: "number", minimum: 0 },
@@ -944,8 +943,8 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       bio: nullable({ type: "string" }),
       avatarUrl: nullable({ type: "string", format: "uri" }),
       calendarColor: { type: "string", pattern: "^#[0-9A-F]{6}$" },
-      hireDate: nullable(localDate),
-      terminationDate: nullable(localDate),
+      hireDate: { ...nullable(localDate), description: "Explicit inclusive employment start used by payroll. Omitted/null means unknown, never createdAt or compensation effectiveFrom." },
+      terminationDate: { ...nullable(localDate), description: "Explicit inclusive last employment date used by payroll; omitted/null means no known end." },
       access: ref("StaffAccess"),
     },
     ["employeeCode", "name", "branchIds", "employmentType", "status", "isBookable", "acceptsOnlineBookings", "servesClientGender", "maxConcurrentClients", "calendarColor"],
@@ -1429,6 +1428,72 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
     },
     required: ["schedulingStatus", "idempotentReplay", "booking"],
     additionalProperties: false,
+  },
+  ActiveStaffAccess: { allOf: [ref("StaffAccess"), { type: "object", properties: { status: { const: "active" } } }] },
+  SelfStaffAccess: {
+    type: "object", properties: { access: nullable(ref("ActiveStaffAccess")) },
+    required: ["access"], additionalProperties: false,
+  },
+  PayrollPolicy: {
+    ...documentSchema({ singletonKey: { type: "string" }, version: { type: "integer" }, effectiveFrom: localDate,
+      rules: convertZodSchema(payroll.policySchema), createdBy: objectId }, ["singletonKey", "version", "effectiveFrom", "rules"]),
+    additionalProperties: true,
+  },
+  EmployeeCompensation: {
+    ...documentSchema({ ...(convertZodSchema(payroll.compensationSchema).properties as Record<string, OpenApiSchema>),
+      employeeId: objectId, version: { type: "integer" }, createdBy: objectId },
+      ["employeeId", "version", "effectiveFrom", "basicMonthlyMinor", "deductionEligible"]),
+    additionalProperties: true,
+  },
+  EmployeeDeduction: {
+    ...documentSchema({ employeeId: objectId, month: { type: "string", pattern: "^\\d{4}-(0[1-9]|1[0-2])$" },
+      key: { type: "string" }, date: localDate, kind: { type: "string" }, sourceIds: arrayOf({ type: "string" }),
+      review: arrayOf({ type: "string" }), approvalStatus: enumString(["REVIEW", "APPROVED"]),
+      ...Object.fromEntries(["basicMinor", "allowanceMinor", "fineMinor", "allowanceBeforeMinor", "allowanceAfterMinor", "revision"].map((key) => [key, { type: "integer" }])),
+      ...Object.fromEntries(["delayMinutes", "graceMinutes", "scheduledMinutes", "paidMinutes", "unpaidMinutes"].map((key) => [key, { type: "number" }])),
+      excuseUsed: { type: "boolean" },
+      policySnapshot: { ...convertZodSchema(payroll.policySchema), additionalProperties: true, description: "Rules actually used by the engine, including its disabled fallback when no effective policy exists; not proof of a persisted policy record." },
+      salarySnapshot: { ...convertZodSchema(payroll.compensationSchema), additionalProperties: true, description: "Compensation actually used by the engine. MISSING_COMPENSATION review identifies the existing fallback (zero basic salary, deductionEligible false); metadata is present only for persisted compensation." },
+      adjustment: { type: "object", properties: { reason: { type: "string" }, actorUserId: { type: "string" }, at: dateTime, stale: { type: "boolean" } }, required: ["reason", "actorUserId", "at"], additionalProperties: true },
+    }, ["employeeId", "month", "key", "date", "kind", "sourceIds", "review", "approvalStatus", "revision",
+      "basicMinor", "allowanceMinor", "fineMinor", "allowanceBeforeMinor", "allowanceAfterMinor", "delayMinutes",
+      "graceMinutes", "scheduledMinutes", "paidMinutes", "unpaidMinutes", "excuseUsed", "policySnapshot", "salarySnapshot"]),
+    additionalProperties: true,
+  },
+  PayrollTotals: {
+    description: "Calculated monthly amounts, not contractual monthly rates. basicMonthlyMinor retains its legacy name but is earned/prorated monthly basic; allowanceMinor is the configured earned allowance pool before deductions. See earningsSnapshot.contractualRates for contractual rates.",
+    type: "object", properties: { review: arrayOf({ type: "string" }),
+      ...Object.fromEntries(["basicMonthlyMinor", "allowanceMinor", "basicDeductionMinor", "allowanceDeductionMinor", "fineMinor", "totalDeductionMinor", "remainingAllowanceMinor", "adjustedSalaryMinor", "lateExcusesUsed", "lateExcusesRemaining"].map((key) => [key, { type: "integer" }])) },
+    required: ["review", "basicMonthlyMinor", "allowanceMinor", "basicDeductionMinor", "allowanceDeductionMinor", "fineMinor", "totalDeductionMinor", "remainingAllowanceMinor", "adjustedSalaryMinor", "lateExcusesUsed", "lateExcusesRemaining"], additionalProperties: false,
+  },
+  PayrollEarningsSnapshot: {
+    type: "object",
+    description: "Stored with newly calculated drafts and retained immutably at finalization. Optional on legacy summaries, especially finalized records, which are never backfilled. Eligibility uses inclusive explicit employment dates; unknown start is unbounded for compatibility and visibly marked. Rates describe eligible date ranges before monthly proration; missing contractual basic/effective date are null. No createdAt inference.",
+    properties: {
+      hireDate: nullable(localDate), terminationDate: nullable(localDate), employmentStartKnown: { type: "boolean" },
+      calendarDays: { type: "integer", minimum: 28, maximum: 31 }, eligibleDays: { type: "integer", minimum: 0, maximum: 31 },
+      allowanceProrationMode: enumString(["full", "calendar_days"]), allowanceChangeMode: enumString(["review", "weighted"]),
+      contractualRates: arrayOf({ type: "object", properties: {
+        from: localDate, through: localDate, compensationEffectiveFrom: nullable(localDate),
+        basicMonthlyMinor: nullable({ type: "integer", minimum: 0 }), attendanceAllowanceMinor: { type: "integer", minimum: 0 },
+        allowanceSource: enumString(["employee", "company"]),
+      }, required: ["from", "through", "compensationEffectiveFrom", "basicMonthlyMinor", "attendanceAllowanceMinor", "allowanceSource"], additionalProperties: false }),
+    },
+    required: ["hireDate", "terminationDate", "employmentStartKnown", "calendarDays", "eligibleDays", "allowanceProrationMode", "allowanceChangeMode", "contractualRates"], additionalProperties: false,
+  },
+  MonthlyPayrollSummary: {
+    ...documentSchema({ employeeId: objectId, month: { type: "string", pattern: "^\\d{4}-(0[1-9]|1[0-2])$" },
+      status: enumString(["draft", "finalized"]), revision: { type: "integer" }, calculatedAt: dateTime,
+      finalizedAt: dateTime, finalizedBy: objectId, sourceFingerprint: { type: "string" },
+      totals: ref("PayrollTotals"), earningsSnapshot: ref("PayrollEarningsSnapshot"), policySnapshots: arrayOf(ref("PayrollPolicy")), salarySnapshots: arrayOf(ref("EmployeeCompensation")),
+    }, ["employeeId", "month", "status", "revision", "policySnapshots", "salarySnapshots"]),
+    description: "Persisted summary. Calculated records require totals and calculatedAt. Uncalculated drafts omit both; never null or fabricated totals. Finalized records require finalizedAt. finalizedBy is omitted if no actor was supplied. Snapshot arrays can be empty when source data is missing; totals.review and ledger review describe missing sources.",
+    oneOf: [
+      { type: "object", properties: { status: { const: "draft" }, totals: ref("PayrollTotals"), calculatedAt: dateTime }, required: ["totals", "calculatedAt"] },
+      { type: "object", properties: { status: { const: "finalized" }, totals: ref("PayrollTotals"), calculatedAt: dateTime, finalizedAt: dateTime }, required: ["totals", "calculatedAt", "finalizedAt"] },
+      { type: "object", properties: { status: { const: "draft" }, totals: false, calculatedAt: false } },
+    ],
+    additionalProperties: true,
   },
   Health: {
     type: "object",
