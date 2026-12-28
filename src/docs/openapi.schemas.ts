@@ -164,6 +164,7 @@ const zodInputSchemas = {
   AttendanceDeviceUpdateInput: attendance.deviceUpdateSchema,
   AttendanceOwnDeviceUpdateInput: attendance.ownDeviceUpdateSchema,
   AttendanceSettingsInput: attendance.branchAttendanceSettingsSchema,
+  AttendanceSettingsConfiguration: attendance.attendanceSettingsConfigurationSchema,
   AttendanceListQuery: attendance.attendanceListSchema,
   AttendanceDeviceListQuery: attendance.attendanceDeviceListSchema,
   AttendanceExportQuery: attendance.attendanceExportSchema,
@@ -303,6 +304,15 @@ export const inputSchemas = Object.fromEntries(
     convertZodSchema(schema),
   ]),
 ) as Record<InputSchemaName, OpenApiSchema>;
+
+inputSchemas.AttendanceSettingsInput.description = "Partial update, or initialization requiring explicit lateGraceMinutes, enabled, requireLocation, requireApprovedDevice and requireAdminApproval. Omitted fields preserve existing values. Only initial omissions receive defaults from AttendanceSettingsConfiguration. Coordinates have no default and must exist in the merged configuration when requireLocation=true; a partial enable can reuse valid saved coordinates. Empty requests and invalid merged configuration return 400 VALIDATION_ERROR. null is not an omission and is rejected. expectedRevision is optional for compatibility; send it to reject stale edits atomically with 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT.";
+inputSchemas.AttendanceSettingsInput.anyOf = Object.keys(attendance.attendanceSettingsConfigurationSchema.shape).map((key) => ({ required: [key] }));
+inputSchemas.AttendanceSettingsConfiguration.description = "Merged configuration validation, not a separate endpoint. Initialization requires the five required policy fields. Defaults apply only to initially omitted fields. When requireLocation=true, latitude and longitude must be provided or already persisted; coordinates are finite, bounded, optional otherwise, never defaulted. Valid real coordinates of 0,0 are permitted and never used as a sentinel.";
+const conditionalAttendanceLocation = [
+  { properties: { requireLocation: { const: false } }, required: ["requireLocation"] },
+  { properties: { requireLocation: { const: true } }, required: ["requireLocation", "latitude", "longitude"] },
+];
+inputSchemas.AttendanceSettingsConfiguration.anyOf = conditionalAttendanceLocation;
 
 const objectId = {
   type: "string",
@@ -507,13 +517,12 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
     createdAt: dateTime, updatedAt: dateTime,
   }, required: ["_id", "employeeId", "deviceId", "label", "status", "firstSeenAt", "lastSeenAt", "createdAt", "updatedAt"], additionalProperties: true },
   AttendanceSettings: { type: "object", properties: {
-    _id: objectId, branchId: objectId, latitude: { type: "number" }, longitude: { type: "number" },
-    radiusMeters: { type: "integer" }, maximumAccuracyMeters: { type: "integer" }, enabled: { type: "boolean" },
-    requireLocation: { type: "boolean" }, requireApprovedDevice: { type: "boolean" }, requireAdminApproval: { type: "boolean" },
-    maxApprovedDevices: { type: "integer" }, earlyCheckInMinutes: { type: "integer" }, lateGraceMinutes: { type: "integer" },
-    checkoutGraceMinutes: { type: "integer" }, overtimeAfterMinutes: { type: "integer" },
-    holidayDates: { type: "array", items: localDate }, createdAt: dateTime, updatedAt: dateTime,
-  }, required: ["_id", "branchId", "latitude", "longitude", "radiusMeters", "maximumAccuracyMeters", "enabled", "requireLocation", "requireApprovedDevice", "requireAdminApproval", "maxApprovedDevices", "earlyCheckInMinutes", "lateGraceMinutes", "checkoutGraceMinutes", "overtimeAfterMinutes", "holidayDates", "createdAt", "updatedAt"], additionalProperties: true },
+    ...convertZodSchema(attendance.attendanceSettingsConfigurationSchema).properties as Record<string, OpenApiSchema>,
+    _id: objectId, branchId: objectId, revision: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "0 for legacy settings until first update; new initialization returns 1. Increments atomically on each update. Send as expectedRevision to detect stale edits." },
+    createdAt: dateTime, updatedAt: dateTime,
+  }, required: ["_id", "branchId", "revision", "radiusMeters", "maximumAccuracyMeters", "enabled", "requireLocation", "requireApprovedDevice", "requireAdminApproval", "maxApprovedDevices", "earlyCheckInMinutes", "lateGraceMinutes", "checkoutGraceMinutes", "overtimeAfterMinutes", "holidayDates", "createdAt", "updatedAt"], additionalProperties: true,
+  anyOf: conditionalAttendanceLocation,
+  description: "Persisted settings. Coordinates may be absent when requireLocation=false; absent coordinates are never represented by fabricated zeroes or null. Defaults apply only to omitted initial settings; existing values are preserved on partial updates." },
   AttendanceState: { type: "object", properties: {
     employee: ref("Employee"), state: { type: "string", enum: ["NOT_CHECKED_IN", "CHECKED_IN", "CHECKED_OUT", "MISSED", "ON_LEAVE"] },
     record: nullable(ref("AttendanceRecord")), currentWorkedMinutes: { type: "number", minimum: 0 },

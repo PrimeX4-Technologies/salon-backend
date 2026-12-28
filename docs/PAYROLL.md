@@ -4,7 +4,7 @@ The existing `/api/v1` prefix now includes `/admin/payroll` (policy, employee co
 
 ## Setup
 
-- Use a MongoDB replica set or sharded deployment. Financial writes intentionally require real transactions, including employee creation with compensation. The development non-atomic fallback is not permitted for compensation.
+- Use a MongoDB replica set or sharded deployment. Financial writes intentionally require real transactions, including employee creation with compensation. The shared development non-atomic fallback has been removed; transaction failures propagate without replaying non-atomic writes.
 - Build, then run `npm run db:indexes` before serving requests. Four new collections are additive; no destructive migration or historical backfill is run automatically.
 - Grant admins the needed `view_payroll`, `manage_payroll`, `manage_payroll_policy`, `manage_compensation`, `adjust_payroll`, `finalize_payroll` and `export_payroll` permissions through existing staff-access APIs. Grant employees `view_own_payroll`. Existing accounts are not silently elevated. Company policy management requires all-branch access; employee payroll requires access to every assigned branch.
 - Add effective-dated compensation using the compensation PUT API, or the optional `compensation` field on employee create/update. Each write appends a version, including corrections at an existing effective date. Employee profile responses never include compensation.

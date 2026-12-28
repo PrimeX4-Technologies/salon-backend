@@ -1532,10 +1532,8 @@ const cancel = async (
     booking.cancellationReason = input?.reason;
     booking.updatedByUserId = new Types.ObjectId(context.actor.userId);
     await booking.save({ session });
-    await Promise.all([
-      releaseBookingReservations(booking._id, session),
-      setBookingItemsStatus(booking._id, "cancelled", session),
-    ]);
+    await releaseBookingReservations(booking._id, session);
+    await setBookingItemsStatus(booking._id, "cancelled", session);
     await addOutbox(
       booking._id,
       "booking.cancelled",
@@ -2074,10 +2072,8 @@ const expireDueHoldsCore = async ({
         ? new Types.ObjectId(updatedByUserId)
         : undefined;
       await booking.save({ session });
-      await Promise.all([
-        releaseBookingReservations(booking._id, session),
-        setBookingItemsStatus(booking._id, "cancelled", session),
-      ]);
+      await releaseBookingReservations(booking._id, session);
+      await setBookingItemsStatus(booking._id, "cancelled", session);
       await addOutbox(
         booking._id,
         "booking.hold_expired",

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidLocalDate } from "../models/core/shared.js";
+import { ATTENDANCE_DEFAULTS } from "../config/attendance.js";
 
 const id = z.string().regex(/^[0-9a-fA-F]{24}$/);
 const date = z.string().refine(isValidLocalDate, "Use a valid YYYY-MM-DD date");
@@ -39,9 +40,9 @@ export const ownDeviceUpdateSchema = z.strictObject({
   status: z.literal("revoked").optional(),
   label: z.string().trim().min(2).max(80).optional(),
 }).refine((value) => value.status || value.label, "Provide a status or label");
-export const branchAttendanceSettingsSchema = z.strictObject({
-  latitude: z.number().finite().min(-90).max(90),
-  longitude: z.number().finite().min(-180).max(180),
+const attendanceSettingsFields = z.strictObject({
+  latitude: z.number().finite().min(-90).max(90).optional(),
+  longitude: z.number().finite().min(-180).max(180).optional(),
   radiusMeters: z.number().int().min(20).max(5000),
   maximumAccuracyMeters: z.number().int().min(5).max(500),
   enabled: z.boolean(),
@@ -53,8 +54,28 @@ export const branchAttendanceSettingsSchema = z.strictObject({
   lateGraceMinutes: z.number().int().min(0).max(120),
   checkoutGraceMinutes: z.number().int().min(0).max(120),
   overtimeAfterMinutes: z.number().int().min(0).max(240),
-  holidayDates: z.array(date).max(366).default([]),
+  holidayDates: z.array(date).max(366),
 });
+export const attendanceSettingsConfigurationSchema = attendanceSettingsFields.extend({
+  radiusMeters: attendanceSettingsFields.shape.radiusMeters.default(ATTENDANCE_DEFAULTS.radiusMeters),
+  maximumAccuracyMeters: attendanceSettingsFields.shape.maximumAccuracyMeters.default(ATTENDANCE_DEFAULTS.maximumAccuracyMeters),
+  maxApprovedDevices: attendanceSettingsFields.shape.maxApprovedDevices.default(ATTENDANCE_DEFAULTS.maxApprovedDevices),
+  earlyCheckInMinutes: attendanceSettingsFields.shape.earlyCheckInMinutes.default(ATTENDANCE_DEFAULTS.earlyCheckInMinutes),
+  checkoutGraceMinutes: attendanceSettingsFields.shape.checkoutGraceMinutes.default(ATTENDANCE_DEFAULTS.checkoutGraceMinutes),
+  overtimeAfterMinutes: attendanceSettingsFields.shape.overtimeAfterMinutes.default(ATTENDANCE_DEFAULTS.overtimeAfterMinutes),
+  holidayDates: attendanceSettingsFields.shape.holidayDates.default([]),
+}).superRefine((settings, context) => {
+  if (settings.requireLocation) {
+    for (const key of ["latitude", "longitude"] as const) {
+      if (settings[key] === undefined) context.addIssue({ code: "custom", path: [key], message: "Coordinates are required when location enforcement is enabled" });
+    }
+  }
+});
+// Do not apply defaults to a partial request: omission must preserve stored values.
+export const branchAttendanceSettingsSchema = attendanceSettingsFields.partial().extend({
+  expectedRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional()
+    .describe("Optional optimistic concurrency precondition. Use the GET revision; 0 represents unconfigured or legacy settings. Stale writes return 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT."),
+}).refine((input) => Object.keys(input).some((key) => key !== "expectedRevision"), "Provide at least one setting");
 export const attendanceListSchema = z.strictObject({
   from: date.optional(), to: date.optional(),
   branchId: id.optional(), employeeId: id.optional(),

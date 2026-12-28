@@ -26586,7 +26586,8 @@
         "tags": [
           "Business Admin"
         ],
-        "summary": "Bootstrap single-salon business profile and first branch",
+        "summary": "Initialize or atomically complete business setup",
+        "description": "Requires admin role, manage_business permission and all-branch access. Uses one replica-set transaction to create only missing profile, primary branch and settings, with an audit entry. Returns 201 with the existing BusinessBootstrapResult envelope when initialization/completion succeeds. Existing profile/settings/branch values, IDs and working hours are preserved; input for an existing record is ignored after normal request validation. Required profile name/slug and primaryBranch name/code remain required for client compatibility. Reuses the sole active isPrimary branch; saved settings.primaryBranchId must agree. Creates a branch only when no branches or settings exist. Defaults/input settings apply only when creating settings; multiple active branches require multiple mode. Refuses ambiguous legacy singleton keys, missing/conflicting primary references or inactive primaries with 422 BUSINESS_BOOTSTRAP_INCONSISTENT. Returns 409 BUSINESS_ALREADY_BOOTSTRAPPED only for a complete, consistent state. Concurrent unique-index races are rechecked in a fresh transaction; failures roll back all new records and audit. Branch hours, attendance settings and payroll are not initialized or changed by this operation.",
         "operationId": "post_admin_business_bootstrap",
         "security": [
           {
@@ -26744,7 +26745,7 @@
             }
           },
           "409": {
-            "description": "Duplicate, stale-version, state, idempotency, or booking conflict",
+            "description": "BUSINESS_ALREADY_BOOTSTRAPPED: profile, settings and a consistent active primary branch already exist. No records changed.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -26793,6 +26794,30 @@
           },
           "415": {
             "description": "Request media type, charset, or encoding is unsupported",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_BOOTSTRAP_INCONSISTENT: ambiguous singleton keys/records, missing or conflicting primary branch/reference, inactive primary, incompatible single-branch mode or an unresolved duplicate record. error.details.reason identifies the condition. No records changed.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -70283,7 +70308,7 @@
           "Attendance Admin"
         ],
         "summary": "Get branch geofence and attendance policy",
-        "description": "Requires the `manage_attendance_settings` staff permission and access to the requested branch.",
+        "description": "Requires the `manage_attendance_settings` staff permission and access to the requested branch. GET returns null until initialized; successful GET/PUT use the JSON success envelope with data:AttendanceSettings (GET alone nullable). PUT initializes with explicit lateGraceMinutes and all four booleans, then supports partial updates preserving omissions. Initial defaults: radiusMeters=100, maximumAccuracyMeters=50, maxApprovedDevices=2, earlyCheckInMinutes=60, checkoutGraceMinutes=10, overtimeAfterMinutes=15, holidayDates=[]. No coordinate defaults. requireLocation=true requires valid coordinates and geofence in the merged configuration; invalid input or merged state returns 400 VALIDATION_ERROR. Send optional expectedRevision from GET (0 for unconfigured/legacy, 1 after initialization) for atomic stale-edit rejection: 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT, including concurrent initialization. Legacy writes without a revision remain accepted but cannot detect an already stale client snapshot. Production saves, audits and payroll invalidation are transactional; finalized payroll is unchanged.",
         "operationId": "get_admin_attendance_branches_branchId_settings",
         "security": [
           {
@@ -70553,7 +70578,7 @@
           "Attendance Admin"
         ],
         "summary": "Configure branch geofence and attendance policy",
-        "description": "Requires the `manage_attendance_settings` staff permission and access to the requested branch.",
+        "description": "Requires the `manage_attendance_settings` staff permission and access to the requested branch. GET returns null until initialized; successful GET/PUT use the JSON success envelope with data:AttendanceSettings (GET alone nullable). PUT initializes with explicit lateGraceMinutes and all four booleans, then supports partial updates preserving omissions. Initial defaults: radiusMeters=100, maximumAccuracyMeters=50, maxApprovedDevices=2, earlyCheckInMinutes=60, checkoutGraceMinutes=10, overtimeAfterMinutes=15, holidayDates=[]. No coordinate defaults. requireLocation=true requires valid coordinates and geofence in the merged configuration; invalid input or merged state returns 400 VALIDATION_ERROR. Send optional expectedRevision from GET (0 for unconfigured/legacy, 1 after initialization) for atomic stale-edit rejection: 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT, including concurrent initialization. Legacy writes without a revision remain accepted but cannot detect an already stale client snapshot. Production saves, audits and payroll invalidation are transactional; finalized payroll is unchanged.",
         "operationId": "put_admin_attendance_branches_branchId_settings",
         "security": [
           {
@@ -74647,6 +74672,161 @@
             "maximum": 240
           },
           "holidayDates": {
+            "maxItems": 366,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedRevision": {
+            "description": "Optional optimistic concurrency precondition. Use the GET revision; 0 represents unconfigured or legacy settings. Stale writes return 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false,
+        "description": "Partial update, or initialization requiring explicit lateGraceMinutes, enabled, requireLocation, requireApprovedDevice and requireAdminApproval. Omitted fields preserve existing values. Only initial omissions receive defaults from AttendanceSettingsConfiguration. Coordinates have no default and must exist in the merged configuration when requireLocation=true; a partial enable can reuse valid saved coordinates. Empty requests and invalid merged configuration return 400 VALIDATION_ERROR. null is not an omission and is rejected. expectedRevision is optional for compatibility; send it to reject stale edits atomically with 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT.",
+        "anyOf": [
+          {
+            "required": [
+              "latitude"
+            ]
+          },
+          {
+            "required": [
+              "longitude"
+            ]
+          },
+          {
+            "required": [
+              "radiusMeters"
+            ]
+          },
+          {
+            "required": [
+              "maximumAccuracyMeters"
+            ]
+          },
+          {
+            "required": [
+              "enabled"
+            ]
+          },
+          {
+            "required": [
+              "requireLocation"
+            ]
+          },
+          {
+            "required": [
+              "requireApprovedDevice"
+            ]
+          },
+          {
+            "required": [
+              "requireAdminApproval"
+            ]
+          },
+          {
+            "required": [
+              "maxApprovedDevices"
+            ]
+          },
+          {
+            "required": [
+              "earlyCheckInMinutes"
+            ]
+          },
+          {
+            "required": [
+              "lateGraceMinutes"
+            ]
+          },
+          {
+            "required": [
+              "checkoutGraceMinutes"
+            ]
+          },
+          {
+            "required": [
+              "overtimeAfterMinutes"
+            ]
+          },
+          {
+            "required": [
+              "holidayDates"
+            ]
+          }
+        ]
+      },
+      "AttendanceSettingsConfiguration": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "radiusMeters": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 5000
+          },
+          "maximumAccuracyMeters": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 500
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "requireLocation": {
+            "type": "boolean"
+          },
+          "requireApprovedDevice": {
+            "type": "boolean"
+          },
+          "requireAdminApproval": {
+            "type": "boolean"
+          },
+          "maxApprovedDevices": {
+            "default": 2,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "earlyCheckInMinutes": {
+            "default": 60,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 240
+          },
+          "lateGraceMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 120
+          },
+          "checkoutGraceMinutes": {
+            "default": 10,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 120
+          },
+          "overtimeAfterMinutes": {
+            "default": 15,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 240
+          },
+          "holidayDates": {
             "default": [],
             "maxItems": 366,
             "type": "array",
@@ -74656,21 +74836,38 @@
           }
         },
         "required": [
-          "latitude",
-          "longitude",
-          "radiusMeters",
-          "maximumAccuracyMeters",
           "enabled",
           "requireLocation",
           "requireApprovedDevice",
           "requireAdminApproval",
-          "maxApprovedDevices",
-          "earlyCheckInMinutes",
-          "lateGraceMinutes",
-          "checkoutGraceMinutes",
-          "overtimeAfterMinutes"
+          "lateGraceMinutes"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Merged configuration validation, not a separate endpoint. Initialization requires the five required policy fields. Defaults apply only to initially omitted fields. When requireLocation=true, latitude and longitude must be provided or already persisted; coordinates are finite, bounded, optional otherwise, never defaulted. Valid real coordinates of 0,0 are permitted and never used as a sentinel.",
+        "anyOf": [
+          {
+            "properties": {
+              "requireLocation": {
+                "const": false
+              }
+            },
+            "required": [
+              "requireLocation"
+            ]
+          },
+          {
+            "properties": {
+              "requireLocation": {
+                "const": true
+              }
+            },
+            "required": [
+              "requireLocation",
+              "latitude",
+              "longitude"
+            ]
+          }
+        ]
       },
       "AttendanceListQuery": {
         "type": "object",
@@ -84790,27 +84987,27 @@
       "AttendanceSettings": {
         "type": "object",
         "properties": {
-          "_id": {
-            "type": "string",
-            "pattern": "^[a-fA-F0-9]{24}$",
-            "example": "66a8f2d4e32ca95652a73f11"
-          },
-          "branchId": {
-            "type": "string",
-            "pattern": "^[a-fA-F0-9]{24}$",
-            "example": "66a8f2d4e32ca95652a73f11"
-          },
           "latitude": {
-            "type": "number"
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
           },
           "longitude": {
-            "type": "number"
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
           },
           "radiusMeters": {
-            "type": "integer"
+            "default": 100,
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 5000
           },
           "maximumAccuracyMeters": {
-            "type": "integer"
+            "default": 50,
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 500
           },
           "enabled": {
             "type": "boolean"
@@ -84825,27 +85022,57 @@
             "type": "boolean"
           },
           "maxApprovedDevices": {
-            "type": "integer"
+            "default": 2,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
           },
           "earlyCheckInMinutes": {
-            "type": "integer"
+            "default": 60,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 240
           },
           "lateGraceMinutes": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 120
           },
           "checkoutGraceMinutes": {
-            "type": "integer"
+            "default": 10,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 120
           },
           "overtimeAfterMinutes": {
-            "type": "integer"
+            "default": 15,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 240
           },
           "holidayDates": {
+            "default": [],
+            "maxItems": 366,
             "type": "array",
             "items": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "type": "string"
             }
+          },
+          "_id": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "branchId": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "0 for legacy settings until first update; new initialization returns 1. Increments atomically on each update. Send as expectedRevision to detect stale edits."
           },
           "createdAt": {
             "type": "string",
@@ -84859,8 +85086,7 @@
         "required": [
           "_id",
           "branchId",
-          "latitude",
-          "longitude",
+          "revision",
           "radiusMeters",
           "maximumAccuracyMeters",
           "enabled",
@@ -84876,7 +85102,32 @@
           "createdAt",
           "updatedAt"
         ],
-        "additionalProperties": true
+        "additionalProperties": true,
+        "anyOf": [
+          {
+            "properties": {
+              "requireLocation": {
+                "const": false
+              }
+            },
+            "required": [
+              "requireLocation"
+            ]
+          },
+          {
+            "properties": {
+              "requireLocation": {
+                "const": true
+              }
+            },
+            "required": [
+              "requireLocation",
+              "latitude",
+              "longitude"
+            ]
+          }
+        ],
+        "description": "Persisted settings. Coordinates may be absent when requireLocation=false; absent coordinates are never represented by fabricated zeroes or null. Defaults apply only to omitted initial settings; existing values are preserved on partial updates."
       },
       "AttendanceState": {
         "type": "object",

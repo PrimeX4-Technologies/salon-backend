@@ -316,7 +316,7 @@ const bookingRoutes: ApiRoute[] = [
 ];
 
 const adminRoutes: ApiRoute[] = [
-  { method: "post", path: "/api/v1/admin/business/bootstrap", tag: "Business Admin", summary: "Bootstrap single-salon business profile and first branch", security: "admin", bodySchema: "GenericJsonBody", statusCode: 201 },
+  { method: "post", path: "/api/v1/admin/business/bootstrap", tag: "Business Admin", summary: "Initialize or atomically complete business setup", security: "admin", bodySchema: "GenericJsonBody", statusCode: 201 },
   { method: "get", path: "/api/v1/admin/business/profile", tag: "Business Admin", summary: "Get business profile", security: "staff" },
   { method: "put", path: "/api/v1/admin/business/profile", tag: "Business Admin", summary: "Update business profile", security: "staff", bodySchema: "GenericJsonBody" },
   { method: "get", path: "/api/v1/admin/business/settings", tag: "Business Admin", summary: "Get business settings", security: "staff" },
@@ -1238,6 +1238,10 @@ for (const route of documentedRoutes) {
     500: errorResponse("Unexpected internal server error", rateLimited),
     503: errorResponse("MongoDB, Redis, provider, configuration, or request-protection dependency unavailable", rateLimited),
   };
+  if (route.path === "/api/v1/admin/business/bootstrap") {
+    responses["409"] = errorResponse("BUSINESS_ALREADY_BOOTSTRAPPED: profile, settings and a consistent active primary branch already exist. No records changed.", rateLimited);
+    responses["422"] = errorResponse("BUSINESS_BOOTSTRAP_INCONSISTENT: ambiguous singleton keys/records, missing or conflicting primary branch/reference, inactive primary, incompatible single-branch mode or an unresolved duplicate record. error.details.reason identifies the condition. No records changed.", rateLimited);
+  }
   if (route.path === "/api/v1/admin/attendance/export") {
     responses["200"] = { description: "Streaming attendance download (not wrapped in the JSON success envelope)", headers: {
       ...commonResponseHeaders(true),
@@ -1274,9 +1278,10 @@ for (const route of documentedRoutes) {
   const operation = {
     tags: [route.tag],
     summary: route.summary,
+    ...(route.path === "/api/v1/admin/business/bootstrap" ? { description: "Requires admin role, manage_business permission and all-branch access. Uses one replica-set transaction to create only missing profile, primary branch and settings, with an audit entry. Returns 201 with the existing BusinessBootstrapResult envelope when initialization/completion succeeds. Existing profile/settings/branch values, IDs and working hours are preserved; input for an existing record is ignored after normal request validation. Required profile name/slug and primaryBranch name/code remain required for client compatibility. Reuses the sole active isPrimary branch; saved settings.primaryBranchId must agree. Creates a branch only when no branches or settings exist. Defaults/input settings apply only when creating settings; multiple active branches require multiple mode. Refuses ambiguous legacy singleton keys, missing/conflicting primary references or inactive primaries with 422 BUSINESS_BOOTSTRAP_INCONSISTENT. Returns 409 BUSINESS_ALREADY_BOOTSTRAPPED only for a complete, consistent state. Concurrent unique-index races are rechecked in a fresh transaction; failures roll back all new records and audit. Branch hours, attendance settings and payroll are not initialized or changed by this operation." } : {}),
     ...(payrollPermissionFor(route) ? { description: `Requires the \`${payrollPermissionFor(route)}\` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. ${payrollContractDescription(route)}` } : {}),
     ...(route.path === "/api/v1/auth/me/staff-access" ? { description: "Authenticated admin/employee self-access only; no granular staff-management permission required. Returns {success:true,data:{access:StaffAccess|null}}. Only the caller's active access record is returned; missing, invited, suspended or revoked access returns null (no effective grants). Does not accept a target user. Customer roles are forbidden." } : {}),
-    ...(attendancePermissionFor(route) ? { description: `Requires the \`${attendancePermissionFor(route)}\` staff permission and access to the requested branch.` } : {}),
+    ...(attendancePermissionFor(route) ? { description: `Requires the \`${attendancePermissionFor(route)}\` staff permission and access to the requested branch.${route.path.endsWith("/settings") ? " GET returns null until initialized; successful GET/PUT use the JSON success envelope with data:AttendanceSettings (GET alone nullable). PUT initializes with explicit lateGraceMinutes and all four booleans, then supports partial updates preserving omissions. Initial defaults: radiusMeters=100, maximumAccuracyMeters=50, maxApprovedDevices=2, earlyCheckInMinutes=60, checkoutGraceMinutes=10, overtimeAfterMinutes=15, holidayDates=[]. No coordinate defaults. requireLocation=true requires valid coordinates and geofence in the merged configuration; invalid input or merged state returns 400 VALIDATION_ERROR. Send optional expectedRevision from GET (0 for unconfigured/legacy, 1 after initialization) for atomic stale-edit rejection: 409 ATTENDANCE_SETTINGS_REVISION_CONFLICT, including concurrent initialization. Legacy writes without a revision remain accepted but cannot detect an already stale client snapshot. Production saves, audits and payroll invalidation are transactional; finalized payroll is unchanged." : ""}` } : {}),
     operationId: `${route.method}_${route.path
       .replace(/^\/api\/v1\//, "")
       .replace(/^\//, "")

@@ -202,10 +202,8 @@ const requireEmployeeAtBranch = async (
   branchId: string,
   session?: ClientSession,
 ) => {
-  const [branch, employee] = await Promise.all([
-    requireBranch(branchId, session),
-    requireEmployee(employeeId, session),
-  ]);
+  const branch = await requireBranch(branchId, session);
+  const employee = await requireEmployee(employeeId, session);
   if (!employee.branchIds.some((id) => id.equals(branch._id))) {
     throw ApiError.conflict(
       "Employee is not assigned to this branch",
@@ -1236,13 +1234,11 @@ const validateResourceServices = async (
   if (uniqueIds.length === 0) return [];
 
   const ids = uniqueIds.map(objectId);
-  const [serviceCount, branchServiceCount] = await Promise.all([
-    Service.countDocuments({ _id: { $in: ids } }).session(session ?? null),
-    BranchService.countDocuments({
-      branchId,
-      serviceId: { $in: ids },
-    }).session(session ?? null),
-  ]);
+  const serviceCount = await Service.countDocuments({ _id: { $in: ids } }).session(session ?? null);
+  const branchServiceCount = await BranchService.countDocuments({
+    branchId,
+    serviceId: { $in: ids },
+  }).session(session ?? null);
   if (serviceCount !== ids.length) {
     throw ApiError.badRequest(
       "One or more linked services do not exist",
