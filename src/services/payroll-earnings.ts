@@ -21,10 +21,11 @@ export function allowanceEarnings(days: PayrollDay[], calendarDays: number, empt
     const rate = { compensationEffectiveFrom: missing ? null : day.salary.effectiveFrom,
       basicMonthlyMinor: missing ? null : day.salary.basicMonthlyMinor,
       attendanceAllowanceMinor: day.salary.attendanceAllowanceMinor ?? day.policy.attendanceAllowanceMinor,
-      allowanceSource: day.salary.attendanceAllowanceMinor === undefined ? "company" as const : "employee" as const };
+      allowanceSource: day.salary.attendanceAllowanceMinor === undefined ? day.policy.policySource ?? "company" as const : "employee" as const,
+      ...(day.policy.policyId ? { policyId: day.policy.policyId, policyVersion: day.policy.version, policyName: day.policy.name } : {}) };
     const previous = contractualRates.at(-1);
     if (previous && previous.compensationEffectiveFrom === rate.compensationEffectiveFrom && previous.basicMonthlyMinor === rate.basicMonthlyMinor &&
-      previous.attendanceAllowanceMinor === rate.attendanceAllowanceMinor && previous.allowanceSource === rate.allowanceSource) previous.through = day.date;
+      previous.attendanceAllowanceMinor === rate.attendanceAllowanceMinor && previous.allowanceSource === rate.allowanceSource && previous.policyId === rate.policyId && previous.policyVersion === rate.policyVersion) previous.through = day.date;
     else contractualRates.push({ from: day.date, through: day.date, ...rate });
   }
   return { allowanceMinor, review, allowanceProrationMode: proration, allowanceChangeMode: changes, contractualRates };

@@ -4,7 +4,7 @@ import { objectIdSchema } from "./common.schemas.js";
 const money = z.number().int().min(0).max(1_000_000_000_000);
 const date = z.string().refine(isValidLocalDate, "Use a real YYYY-MM-DD date").describe("Real local calendar date in YYYY-MM-DD format; invalid dates are rejected");
 const percent = z.number().int().min(0).max(10000);
-export const compensationSchema = z.object({ effectiveFrom: date, basicMonthlyMinor: money,
+export const compensationSchema = z.object({ policyId: objectIdSchema.nullable().optional().describe("Stable deduction policy ID. Explicit null selects company default; omitted on a compensation write preserves the assignment effective at effectiveFrom. Legacy absence means company default."), effectiveFrom: date, basicMonthlyMinor: money,
   attendanceAllowanceMinor: money.optional(), deductionEligible: z.boolean() }).strict();
 export const policySchema = z.object({ effectiveFrom: date, enabled: z.boolean(), attendanceAllowanceMinor: money,
   allowanceProrationMode: z.enum(["full", "calendar_days"]).optional().describe("Omitted legacy setting means full allowance for any eligible employment days; calendar_days weights by eligible days over all calendar days"),
@@ -24,6 +24,22 @@ export const policySchema = z.object({ effectiveFrom: date, enabled: z.boolean()
       ctx.addIssue({ code: "custom", path: ["lateTiers", i], message: "Tiers must be ordered, non-overlapping and within half-day threshold" });
   }
 });
+export const namedPolicyCreateSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  allBranches: z.boolean().default(true),
+  branchIds: z.array(objectIdSchema).max(100).default([]),
+  rules: policySchema,
+}).strict().superRefine((value, ctx) => {
+  if (value.allBranches ? value.branchIds.length > 0 : value.branchIds.length === 0)
+    ctx.addIssue({ code: "custom", path: ["branchIds"], message: "All-branch policies require empty branchIds; scoped policies require branches" });
+  if (new Set(value.branchIds).size !== value.branchIds.length)
+    ctx.addIssue({ code: "custom", path: ["branchIds"], message: "Duplicate branches are not allowed" });
+});
+export const namedPolicyUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(), rules: policySchema,
+  expectedVersion: z.number().int().min(1).describe("Latest appended policy version, including future-dated versions. Stale edits return 409 PAYROLL_POLICY_REVISION_CONFLICT."),
+}).strict();
+export const policyListQuerySchema = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(25) }).strict();
 export const payrollQuerySchema = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
   employeeId: objectIdSchema.optional(), page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25) }).strict();

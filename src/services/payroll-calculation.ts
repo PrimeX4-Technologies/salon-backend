@@ -1,6 +1,6 @@
 import type { Compensation, PayrollPolicy } from "../validation/payroll.schemas.js";
 import type { DeductionLine, PayrollTotals } from "../models/payroll/index.js";
-export interface PayrollDay { date: string; policy: PayrollPolicy; salary: Compensation; divisor: number;
+export interface PayrollDay { date: string; policy: PayrollPolicy & { policyId?: string; version?: number; name?: string; policySource?: "company" | "policy" }; salary: Compensation; divisor: number;
   sourceIds: string[]; scheduledMinutes: number; unpaidMinutes: number; paidMinutes: number;
   delayMinutes: number; graceMinutes: number; absentApproved: boolean; review: string[] }
 // Half-up rounding of nonnegative rational amounts, including accumulated basic deductions.

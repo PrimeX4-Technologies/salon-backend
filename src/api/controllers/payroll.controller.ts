@@ -1,3 +1,5 @@
+import { createNamedPolicy, updateNamedPolicy, policyRoot, policyResponse } from "../../services/payroll-policies.js";
+import { policyListQuerySchema, namedPolicyCreateSchema, namedPolicyUpdateSchema } from "../../validation/payroll.schemas.js";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import type { IStaffAccess } from "../../models/access/StaffAccess.js";
@@ -35,7 +37,7 @@ async function employeeFilter(req: Request, res: Response, own = false) {
   return { employeeId: { $in: employees.map((e) => e._id) } };
 }
 const pagination = (q: PayrollQuery, total: number) => ({ page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit), hasNextPage: q.page * q.limit < total, hasPreviousPage: q.page > 1 });
-export const getPolicy = catchAsync(async (_req, res) => { companyScope(res); await seedPayrollPolicy(); sendSuccess(res, await AttendanceDeductionPolicy.find().sort({ version: -1 }).lean()); });
+export const getPolicy = catchAsync(async (_req, res) => { companyScope(res); await seedPayrollPolicy(); sendSuccess(res, await AttendanceDeductionPolicy.find({ singletonKey: "company" }).sort({ version: -1 }).lean()); });
 export const putPolicy = catchAsync(async (req, res) => { companyScope(res); sendSuccess(res, await savePolicy(policySchema.parse(req.body), getAuditContext(req, res))); });
 export const getCompensation = catchAsync(async (req, res) => { const e = await employee(req, res, getValidatedParam(req, "employeeId")); sendSuccess(res, await EmployeeCompensation.find({ employeeId: e._id }).sort({ effectiveFrom: -1, version: -1 }).lean()); });
 export const putCompensation = catchAsync(async (req, res) => {
@@ -78,4 +80,33 @@ export const exportPayroll = catchAsync(async (req, res) => {
       t?.basicDeductionMinor, t?.allowanceDeductionMinor, t?.fineMinor, t?.totalDeductionMinor, t?.adjustedSalaryMinor].join(",") + "\r\n");
   }
   res.end();
+});
+
+export const listPolicies = catchAsync(async (req, res) => {
+  companyScope(res); await seedPayrollPolicy();
+  const q = policyListQuerySchema.parse(req.query);
+  const roots = await AttendanceDeductionPolicy.find({ version: 1 }).sort({ _id: 1 }).skip((q.page - 1) * q.limit).limit(q.limit).lean();
+  const items = [];
+  for (const root of roots) {
+    const latest = await AttendanceDeductionPolicy.findOne({ singletonKey: root.singletonKey }).sort({ version: -1 }).lean();
+    if (latest) items.push(policyResponse(latest, root._id));
+  }
+  const total = await AttendanceDeductionPolicy.countDocuments({ version: 1 });
+  sendPaginated(res, items, pagination({ ...q }, total));
+});
+export const createPolicy = catchAsync(async (req, res) => { companyScope(res); sendSuccess(res, await createNamedPolicy(namedPolicyCreateSchema.parse(req.body), getAuditContext(req, res))); });
+export const updatePolicy = catchAsync(async (req, res) => { companyScope(res); sendSuccess(res, await updateNamedPolicy(getValidatedParam(req, "policyId"), namedPolicyUpdateSchema.parse(req.body), getAuditContext(req, res))); });
+export const policyDetail = (history = false) => catchAsync(async (req, res) => {
+  companyScope(res); const root = await policyRoot(getValidatedParam(req, "policyId"));
+  const filter = { singletonKey: root.singletonKey };
+  if (history) {
+    const q = policyListQuerySchema.parse(req.query);
+    const records = await AttendanceDeductionPolicy.find(filter).sort({ version: -1 }).skip((q.page - 1) * q.limit).limit(q.limit).lean();
+    const total = await AttendanceDeductionPolicy.countDocuments(filter);
+    sendPaginated(res, records.map(record => policyResponse(record, root._id)), pagination(q, total));
+  } else {
+    const latest = await AttendanceDeductionPolicy.findOne(filter).sort({ version: -1 }).lean();
+    if (!latest) throw ApiError.notFound("Deduction policy not found");
+    sendSuccess(res, policyResponse(latest, root._id));
+  }
 });

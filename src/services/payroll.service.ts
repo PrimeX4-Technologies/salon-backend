@@ -1,3 +1,4 @@
+import { validatePolicyAssignment } from "./payroll-policies.js";
 import { createHash } from "node:crypto";
 import mongoose, { type ClientSession, Types } from "mongoose";
 import { AttendanceDeductionPolicy, EmployeeCompensation, EmployeeDeduction, MonthlyPayrollSummary } from "../models/payroll/index.js";
@@ -10,15 +11,32 @@ import { invalidatePayroll } from "./payroll-invalidation.js";
 import { calculatePayroll, type PayrollOverride } from "./payroll-calculation.js";
 import { loadPayrollSources } from "./payroll-sources.js";
 const transaction = <T>(fn: (session: ClientSession) => Promise<T>) => mongoose.connection.transaction(fn);
-export async function appendCompensation(employeeId: Types.ObjectId, input: Compensation, audit: AuditActorContext, session: ClientSession) {
+export async function appendCompensation(employeeId: Types.ObjectId, input: Compensation, audit: AuditActorContext, session: ClientSession, branchIds?: Types.ObjectId[]) {
   if (!session.inTransaction()) throw ApiError.conflict("Compensation writes require MongoDB transactions", "PAYROLL_TRANSACTION_REQUIRED");
   const value = compensationSchema.parse(input);
+  const prior = await EmployeeCompensation.findOne({ employeeId, effectiveFrom: { $lte: value.effectiveFrom } }).sort({ effectiveFrom: -1, version: -1 }).session(session);
+  if (value.policyId === undefined && prior?.policyId !== undefined) value.policyId = prior.policyId;
+  if (value.policyId) {
+    value.policyId = new Types.ObjectId(value.policyId).toHexString();
+    const employee = await Employee.findById(employeeId).session(session);
+    if (!employee) throw ApiError.notFound("Employee not found");
+    await validatePolicyAssignment(value.policyId, value.effectiveFrom, branchIds ?? employee.branchIds, session);
+  }
   const latest = await EmployeeCompensation.findOne({ employeeId }).sort({ version: -1 }).session(session);
   const [record] = await EmployeeCompensation.create([{ ...value, employeeId, version: (latest?.version ?? 0) + 1, createdBy: audit.actorUserId }], { session });
   await invalidatePayroll(employeeId, session);
   await recordAudit({ context: audit, action: "payroll.compensation.created", entityType: "EmployeeCompensation", entityId: record._id,
-    changes: { effectiveFrom: value.effectiveFrom } }, session);
+    changes: { effectiveFrom: value.effectiveFrom, policyId: value.policyId ?? null, version: record.version } }, session);
   return record;
+}
+export async function validateEmployeePolicyScope(employeeId: Types.ObjectId, branchIds: Types.ObjectId[], session: ClientSession) {
+  const today = currentSystemDate();
+  const versions = await EmployeeCompensation.find({ employeeId }).sort({ effectiveFrom: 1, version: 1 }).session(session);
+  const current = versions.filter(version => version.effectiveFrom <= today).at(-1);
+  const future = new Map<string, typeof current>();
+  for (const version of versions) if (version.effectiveFrom > today) future.set(version.effectiveFrom, version);
+  for (const version of [current, ...future.values()]) if (version?.policyId)
+    await validatePolicyAssignment(version.policyId, version.effectiveFrom, branchIds, session);
 }
 export async function seedPayrollPolicy() {
   const existing = await AttendanceDeductionPolicy.findOne({ singletonKey: "company" }).sort({ version: -1 });
@@ -32,10 +50,13 @@ export async function savePolicy(input: PayrollPolicy, audit: AuditActorContext)
   const rules = policySchema.parse(input); await seedPayrollPolicy();
   return transaction(async (session) => {
     const latest = await AttendanceDeductionPolicy.findOne({ singletonKey: "company" }).sort({ version: -1 }).session(session);
+    const root = await AttendanceDeductionPolicy.findOne({ singletonKey: "company", version: 1 }).session(session);
+    if (!root) throw ApiError.notFound("Company payroll policy not found");
+    await AttendanceDeductionPolicy.updateOne({ _id: root._id }, { $inc: { assignmentRevision: 1 } }, { session });
     const configured = { ...rules,
       allowanceProrationMode: rules.allowanceProrationMode ?? latest?.rules.allowanceProrationMode ?? "full",
       allowanceChangeMode: rules.allowanceChangeMode ?? latest?.rules.allowanceChangeMode ?? "review" };
-    const [policy] = await AttendanceDeductionPolicy.create([{ singletonKey: "company", version: (latest?.version ?? 0) + 1,
+    const [policy] = await AttendanceDeductionPolicy.create([{ singletonKey: "company", policyId: root._id, name: latest?.name ?? "Company default", allBranches: true, branchIds: [], version: (latest?.version ?? 0) + 1,
       effectiveFrom: rules.effectiveFrom, rules: configured, createdBy: audit.actorUserId }], { session });
     await invalidatePayroll(undefined, session);
     await recordAudit({ context: audit, action: "payroll.policy.created", entityType: "AttendanceDeductionPolicy", entityId: policy._id,
@@ -115,7 +136,7 @@ export async function adjustDeduction(id: string, input: { basicMinor: number; a
     const sources = await loadPayrollSources(summary.employeeId, summary.month, session);
     if (createHash("sha256").update(JSON.stringify(sources.sources)).digest("hex") !== summary.sourceFingerprint)
       throw ApiError.conflict("Payroll sources changed; recalculate before adjusting");
-    const sourceBlockers = new Set(["UNAPPROVED_ATTENDANCE", "UNAPPROVED_LEAVE", "OPEN_ATTENDANCE", "SHIFT_NOT_FINISHED", "MISSING_COMPENSATION", "MISSING_POLICY", "MID_MONTH_ALLOWANCE_CHANGE_REVIEW", "MID_MONTH_ALLOWANCE_POLICY_REVIEW"]);
+    const sourceBlockers = new Set(["UNAPPROVED_ATTENDANCE", "UNAPPROVED_LEAVE", "OPEN_ATTENDANCE", "SHIFT_NOT_FINISHED", "MISSING_COMPENSATION", "MISSING_POLICY", "POLICY_SCOPE_REVIEW", "MID_MONTH_SALARY_POLICY_REVIEW", "MID_MONTH_ALLOWANCE_CHANGE_REVIEW", "MID_MONTH_ALLOWANCE_POLICY_REVIEW"]);
     if (line.review.some((r) => sourceBlockers.has(r)))
       throw ApiError.conflict("Resolve missing shifts, source approvals and absences in the source module first");
     const existing = await EmployeeDeduction.find({ employeeId: line.employeeId, month: line.month }).session(session);

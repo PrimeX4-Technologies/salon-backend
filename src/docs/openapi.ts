@@ -507,6 +507,11 @@ const payrollRoutes: ApiRoute[] = [
   { method: "get", path: "/api/v1/employees/me/payroll/summary", tag: "Payroll", summary: "View own payroll summary", security: "employee", query: ["month", "employeeId", "page", "limit"] },
   { method: "get", path: "/api/v1/employees/me/payroll/deductions", tag: "Payroll", summary: "View own payroll deductions", security: "employee", query: ["month", "employeeId", "page", "limit"] },
   { method: "get", path: "/api/v1/employees/me/payroll/history", tag: "Payroll", summary: "View own payroll history", security: "employee", query: ["month", "employeeId", "page", "limit"] },
+  { method: "get", path: "/api/v1/admin/payroll/policies", tag: "Payroll", summary: "List named deduction policies and company default", security: "admin", query: ["page", "limit"] },
+  { method: "post", path: "/api/v1/admin/payroll/policies", tag: "Payroll", summary: "Create named deduction policy", security: "admin", bodySchema: "PayrollPolicyCreateInput" },
+  { method: "get", path: "/api/v1/admin/payroll/policies/{policyId}", tag: "Payroll", summary: "Read latest appended policy version", security: "admin" },
+  { method: "put", path: "/api/v1/admin/payroll/policies/{policyId}", tag: "Payroll", summary: "Append named policy version", security: "admin", bodySchema: "PayrollPolicyUpdateInput" },
+  { method: "get", path: "/api/v1/admin/payroll/policies/{policyId}/history", tag: "Payroll", summary: "Read policy version history", security: "admin", query: ["page", "limit"] },
 ];
 
 const routes = [
@@ -619,6 +624,8 @@ const bodySchemaByOperation: Partial<Record<OperationKey, InputSchemaName>> = {
 };
 
 const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
+  "/api/v1/admin/payroll/policies": "PayrollPolicyListQuery",
+  "/api/v1/admin/payroll/policies/{policyId}/history": "PayrollPolicyListQuery",
   "/api/v1/admin/payroll/monthly": "PayrollQuery",
   "/api/v1/admin/payroll/monthly/{employeeId}": "PayrollQuery",
   "/api/v1/admin/payroll/deductions": "PayrollQuery",
@@ -681,6 +688,7 @@ const querySchemaByPath: Partial<Record<string, InputSchemaName>> = {
 };
 
 const paginatedQuerySchemas = new Set<InputSchemaName>([
+  "PayrollPolicyListQuery",
   "PayrollQuery",
   "PublicGalleryListQuery",
   "AdminGalleryListQuery",
@@ -774,14 +782,15 @@ interface ResponseShape {
 
 const payrollContractDescription = (route: ApiRoute): string => {
   const path = route.path;
+  if (path.includes("/payroll/policies")) return "Requires admin manage_payroll_policy and all-branch access, as for company policy. GET list is paginated, one latest-appended version per family including company default, roots ordered ID ascending. Detail returns latest appended version including future versions; history is paginated version descending. policyId is the stable version-1 record ID; _id identifies each immutable version. POST accepts name, rules and immutable allBranches/branchIds scope. Scoped branch IDs must exist; assignments must cover every employee branch. PUT requires expectedVersion and appends rules/name; stale edits return 409 PAYROLL_POLICY_REVISION_CONFLICT. Scope cannot be changed. Optional allowance modes preserve latest values when omitted. Effective dates may be historical or future; payroll resolves the last effectiveFrom <= each local day, then highest version on equal dates. Missing/inapplicable assigned policies block reviews, never silently fall back. Policy changes invalidate affected drafts; finalized snapshots remain immutable. Existing /policy GET/PUT remains company-default only.";
   if (path.endsWith("/history")) return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage), month descending. Omitted month returns all stored months; supplying month selects that historical month. No recalculation.";
   if (path.endsWith("/deductions")) return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage). Persisted complete daily ledger, including zero-deduction employment-eligible days (inclusive hireDate/terminationDate; unknown bounds remain unbounded), ordered date ascending then employeeId ascending. Follow hasNextPage to retrieve every day; maximum limit 100. Empty data means no persisted matching ledger. Fetch the selected summary to calculate/refresh a draft first.";
   if (path.endsWith("/monthly") && route.method === "get") return "Paginated data array with meta.pagination (page, limit, total, totalPages, hasNextPage, hasPreviousPage), employeeId ascending. Reads persisted summaries only; empty data is valid. An uncalculated draft may omit totals/calculatedAt; no financial values are fabricated.";
   if (path.endsWith("/summary") || path.endsWith("/monthly/{employeeId}")) return "Single summary for selected month; calculates/refreshes draft transactionally. Historical finalized records return their stored immutable totals and snapshots. Missing employee profile is 404. Missing source data is represented by review flags, not an invented approved state. New calculations expose earningsSnapshot with explicit employment bounds, eligible calendar-day count and contractual rate segments, separate from totals.basicMonthlyMinor/allowanceMinor (calculated monthly earnings). Legacy finalized records may omit this snapshot.";
   if (path.endsWith("/finalize")) return "Requires employeeId, month and current expectedRevision. Only completed system-local months may finalize. Requires an existing calculated draft, unchanged source fingerprint, no totals.review blockers and enabled applicable policies. Stale revision/missing calculation/finalized record: 409 PAYROLL_REVISION_CONFLICT; changed sources, review blockers, disabled policy or unfinished month: 409. Recalculate and resolve reviews before retrying; finalized payroll cannot be adjusted or recalculated.";
-  if (path.endsWith("/adjust")) return "Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY MID_MONTH_ALLOWANCE_CHANGE_REVIEW and MID_MONTH_ALLOWANCE_POLICY_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.";
+  if (path.endsWith("/adjust")) return "Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY, POLICY_SCOPE_REVIEW, MID_MONTH_SALARY_POLICY_REVIEW, MID_MONTH_ALLOWANCE_CHANGE_REVIEW and MID_MONTH_ALLOWANCE_POLICY_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.";
   if (path.endsWith("/policy")) return "Company-wide access (allBranches) required. GET returns all policy versions as a data array, version descending. PUT appends an effective-dated version. Optional allowanceProrationMode full/calendar_days controls the monthly allowance pool; optional allowanceChangeMode review/weighted controls effective-rate changes within employment. Legacy absent fields mean full/review; writes omitting these fields preserve the latest configured modes. Weighted full divides the sum of daily rates by eligible employment days; calendar_days divides by all calendar days. A mid-month mode switch still requires source policy review. Basis points 0-10000; money 0-1000000000000 integer; fixedDays 1-366; late excuses 0-1000; half-day threshold 1-1440 minutes; at most 100 tiers. Each tier has throughMinutes > overMinutes and <= halfDayThresholdMinutes; tiers must be ordered and non-overlapping (gaps allowed). Effective dates must be valid YYYY-MM-DD. Invalid policies: 400. These are runtime validation constraints, not fixed financial policy values.";
-  if (path.endsWith("/compensation")) return "GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional: when present, including zero, it overrides the company allowance for that effective date; absence falls back to the company policy. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.";
+  if (path.endsWith("/compensation")) return "GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; policyId optional: omitted preserves the assignment effective at effectiveFrom; explicit null restores company default. A non-null stable policy ID must exist, have a version effective on effectiveFrom and cover every employee branch. Invalid ID is 404; not-yet-effective assignment is 400; scope mismatch is 403. attendanceAllowanceMinor optional: when present, including zero, it overrides the applicable policy allowance for that effective date; absence falls back to the applicable assigned policy or company default. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.";
   if (path.endsWith("/recalculate")) return "Requires employeeId and month. Returns a single calculated summary. Finalized records reject recalculation with 409 PAYROLL_FINALIZED; revisions and source reviews are preserved by the existing calculation engine.";
   return "";
 };
@@ -789,6 +798,7 @@ const payrollContractDescription = (route: ApiRoute): string => {
 const responseShapeFor = (route: ApiRoute): ResponseShape => {
   const { path, method } = route;
   if (path.includes("/payroll/")) {
+    if (path.includes("/policies")) return { schema: "NamedPayrollPolicy" };
     if (path.endsWith("/policy")) return { schema: "PayrollPolicy" };
     if (path.endsWith("/compensation")) return { schema: "EmployeeCompensation" };
     if (path.endsWith("/deductions") || path.endsWith("/adjust")) return { schema: "EmployeeDeduction" };
@@ -1139,7 +1149,7 @@ const documentedRoutes = [...systemRoutes, ...routes];
 const payrollPermissionFor = (route: ApiRoute): string | undefined => {
   if (route.path.startsWith("/api/v1/employees/me/payroll/")) return "view_own_payroll";
   if (!route.path.startsWith("/api/v1/admin/payroll/")) return undefined;
-  if (route.path.endsWith("/policy")) return "manage_payroll_policy";
+  if (route.path.endsWith("/policy") || route.path.includes("/payroll/policies")) return "manage_payroll_policy";
   if (route.path.endsWith("/compensation")) return "manage_compensation";
   if (route.path.endsWith("/adjust")) return "adjust_payroll";
   if (route.path.endsWith("/finalize")) return "finalize_payroll";

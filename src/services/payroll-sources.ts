@@ -1,3 +1,4 @@
+import { assertPolicyBranches, policyResponse } from "./payroll-policies.js";
 import type { ClientSession, Types } from "mongoose";
 import AttendanceRecord from "../models/attendance/AttendanceRecord.js";
 import BranchAttendanceSettings from "../models/attendance/BranchAttendanceSettings.js";
@@ -32,26 +33,34 @@ export async function loadPayrollSources(employeeId: Types.ObjectId, month: stri
   const first = `${month}-01`, next = addLocalDays(first, 32).slice(0, 7) + "-01";
   const start = localDateTimeToDate(first, "00:00"), end = localDateTimeToDate(next, "00:00");
   // Sequential reads are deliberate: MongoDB sessions do not support parallel transaction operations.
-  const employee = await Employee.findById(employeeId).select("hireDate terminationDate").session(session).lean();
+  const employee = await Employee.findById(employeeId).select("hireDate terminationDate branchIds").session(session).lean();
   if (!employee) throw ApiError.notFound("Employee not found");
   const employment = { hireDate: employee.hireDate ?? null, terminationDate: employee.terminationDate ?? null };
   const calendarDays = Number(addLocalDays(next, -1).slice(-2));
-  const policies = await AttendanceDeductionPolicy.find({ effectiveFrom: { $lt: next } }).sort({ effectiveFrom: 1, version: 1 }).session(session).lean();
   const salaries = await EmployeeCompensation.find({ employeeId, effectiveFrom: { $lt: next } }).sort({ effectiveFrom: 1, version: 1 }).session(session).lean();
+  const assignedIds = [...new Set(salaries.flatMap(salary => salary.policyId ? [salary.policyId] : []))];
+  const roots = await AttendanceDeductionPolicy.find({ $or: [{ singletonKey: "company", version: 1 }, { _id: { $in: assignedIds }, version: 1 }] }).session(session).lean();
+  const policies = await AttendanceDeductionPolicy.find({ singletonKey: { $in: roots.map(root => root.singletonKey) }, effectiveFrom: { $lt: next } }).sort({ effectiveFrom: 1, version: 1 }).session(session).lean();
+  const resolvePolicy = (date: string, salary: typeof salaries[number] | undefined) => {
+    const root = salary?.policyId ? roots.find(root => String(root._id) === salary.policyId) : roots.find(root => root.singletonKey === "company");
+    return { root, record: root ? policies.filter(policy => policy.singletonKey === root.singletonKey && policy.effectiveFrom <= date).at(-1) : undefined };
+  };
+
   const records = await AttendanceRecord.find({ employeeId, attendanceDate: { $gte: first, $lt: next } }).sort({ attendanceDate: 1, branchId: 1, _id: 1 }).session(session).lean();
   const schedules = await EmployeeSchedule.find({ employeeId, status: { $ne: "draft" }, effectiveFrom: { $lt: next } }).sort({ effectiveFrom: -1, branchId: 1, _id: 1 }).session(session).lean();
   const settings = await BranchAttendanceSettings.find().sort({ branchId: 1 }).session(session).lean();
   const leaves = await TimeOff.find({ employeeId, startAt: { $lt: end }, endAt: { $gt: start }, status: { $in: ["approved", "requested", "rejected"] } }).sort({ startAt: 1, _id: 1 }).session(session).lean();
   const holidays = await CalendarBlock.find({ source: "holiday", status: "active", startAt: { $lt: end }, endAt: { $gt: start } }).sort({ startAt: 1, _id: 1 }).session(session).lean();
   const today = currentSystemDate(), now = Date.now();
+  const usedPolicyIds = new Set<string>();
   const days: PayrollDay[] = [];
   let baseSum = 0n, scheduledDays = 0;
   for (let date = first; date < next; date = addLocalDays(date, 1)) {
     // Explicit inclusive employment bounds only. createdAt is not employment.
     const eligible = !(employee.hireDate && date < employee.hireDate) && !(employee.terminationDate && date > employee.terminationDate);
-    const applicablePolicy = policies.filter((p) => p.effectiveFrom <= date).at(-1);
-    const policy = applicablePolicy?.rules ?? INITIAL_POLICY;
     const salary = salaries.filter((s) => s.effectiveFrom <= date).at(-1);
+    const resolved = resolvePolicy(date, salary), applicablePolicy = resolved.record;
+    const policy = applicablePolicy ? { ...applicablePolicy.rules, policyId: String(resolved.root!._id), version: applicablePolicy.version, policySource: applicablePolicy.singletonKey === "company" ? "company" as const : "policy" as const, name: applicablePolicy.name ?? "Company default" } : INITIAL_POLICY;
     const review: string[] = []; if (!salary) review.push("MISSING_COMPENSATION");
     const compensation = salary ?? { effectiveFrom: date, basicMonthlyMinor: 0, deductionEligible: false };
     if (eligible) baseSum += BigInt(compensation.basicMonthlyMinor);
@@ -119,25 +128,35 @@ export async function loadPayrollSources(employeeId: Types.ObjectId, month: stri
     // contribute no earnings, ledger entries, deductions or review flags.
     if (scheduledMinutes > 0) scheduledDays++;
     if (!eligible) continue;
+    if (applicablePolicy) usedPolicyIds.add(String(applicablePolicy._id));
     const paidMinutes = duration(intersection(work, paid)) / 60000;
     const unpaidMinutes = duration(subtractSpans(intersection(work, unpaid), paid)) / 60000;
     if (paidLateOverlap && paidMinutes < scheduledMinutes && delayMinutes > graceMinutes) review.push("PARTIAL_PAID_LEAVE_LATENESS_REVIEW");
     if ([scheduledMinutes, paidMinutes, unpaidMinutes].some((v) => !Number.isInteger(v))) review.push("SUB_MINUTE_WORKING_TIME_REVIEW");
     if (branchIds.size === 0 && entries.length) review.push("UNRESOLVED_SCHEDULE");
     if (!applicablePolicy) review.push("MISSING_POLICY");
+    if (resolved.root) {
+      try { assertPolicyBranches(resolved.root, employee.branchIds); }
+      catch (error) { if (!(error instanceof ApiError)) throw error; review.push("POLICY_SCOPE_REVIEW"); }
+    }
     if (date > today) { delayMinutes = 0; absentApproved = false; }
     days.push({ date, policy, salary: compensation, sourceIds, scheduledMinutes, paidMinutes,
       unpaidMinutes: date > today ? 0 : unpaidMinutes, delayMinutes, graceMinutes, absentApproved,
       divisor: policy.fixedDays, review: [...new Set(review)] });
   }
   for (const day of days) if (day.policy.divisorMode === "scheduled") { day.divisor = scheduledDays || 1; if (!scheduledDays) day.review.push("NO_SCHEDULED_DIVISOR"); }
-  const monthStartPolicy = policies.filter((p) => p.effectiveFrom <= first).at(-1)?.rules ?? INITIAL_POLICY;
+  const monthStartSalary = salaries.filter((s) => s.effectiveFrom <= first).at(-1);
+  const monthStartPolicy = resolvePolicy(first, monthStartSalary).record?.rules ?? INITIAL_POLICY;
+  const earningsPolicy = !monthStartSalary && days[0]?.salary.policyId ? days[0].policy : monthStartPolicy;
+  if (new Set(days.map(day => day.policy.policyId)).size > 1 && days.some(day => day.policy.salaryProrationMode !== earningsPolicy.salaryProrationMode) && days[0]) days[0].review.push("MID_MONTH_SALARY_POLICY_REVIEW");
+  const monthStartRecord = resolvePolicy(first, monthStartSalary).record;
+  if (monthStartRecord && earningsPolicy === monthStartPolicy) usedPolicyIds.add(String(monthStartRecord._id));
+  const snapshots = policies.filter(policy => usedPolicyIds.has(String(policy._id))).map(policy => policyResponse(policy, roots.find(root => root.singletonKey === policy.singletonKey)!._id));
   const allowance = allowanceEarnings(days, calendarDays, monthStartPolicy);
   if (days[0]) days[0].review.push(...allowance.review);
-  const monthStartSalary = salaries.filter((s) => s.effectiveFrom <= first).at(-1);
   const earningsSnapshot: EarningsSnapshot = { ...employment, employmentStartKnown: !!employee.hireDate, calendarDays, eligibleDays: days.length,
     allowanceProrationMode: allowance.allowanceProrationMode, allowanceChangeMode: allowance.allowanceChangeMode, contractualRates: allowance.contractualRates };
-  return { days, basicMonthlyMinor: monthStartPolicy.salaryProrationMode === "calendar_days" ? roundRatio(baseSum, BigInt(calendarDays)) :
-    (days[0]?.date === first ? monthStartSalary?.basicMonthlyMinor ?? 0 : 0), allowanceMinor: allowance.allowanceMinor, policies, salaries, earningsSnapshot,
-    sources: { employment, records, schedules, settings, leaves, holidays, policies, salaries, asOfDate: month >= today.slice(0, 7) ? today : next, completedShifts: days.map((d) => ({ date: d.date, unfinished: d.review.includes("SHIFT_NOT_FINISHED") })) } };
+  return { days, basicMonthlyMinor: earningsPolicy.salaryProrationMode === "calendar_days" ? roundRatio(baseSum, BigInt(calendarDays)) :
+    (days[0]?.date === first ? monthStartSalary?.basicMonthlyMinor ?? 0 : 0), allowanceMinor: allowance.allowanceMinor, policies: snapshots, salaries, earningsSnapshot,
+    sources: { employment, records, schedules, settings, leaves, holidays, policies: snapshots, salaries, asOfDate: month >= today.slice(0, 7) ? today : next, completedShifts: days.map((d) => ({ date: d.date, unfinished: d.review.includes("SHIFT_NOT_FINISHED") })) } };
 }

@@ -1125,7 +1125,7 @@
           "Payroll"
         ],
         "summary": "GET payroll employees/{employeeId}/compensation",
-        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional: when present, including zero, it overrides the company allowance for that effective date; absence falls back to the company policy. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.",
+        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; policyId optional: omitted preserves the assignment effective at effectiveFrom; explicit null restores company default. A non-null stable policy ID must exist, have a version effective on effectiveFrom and cover every employee branch. Invalid ID is 404; not-yet-effective assignment is 400; scope mismatch is 403. attendanceAllowanceMinor optional: when present, including zero, it overrides the applicable policy allowance for that effective date; absence falls back to the applicable assigned policy or company default. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.",
         "operationId": "get_admin_payroll_employees_employeeId_compensation",
         "security": [
           {
@@ -1390,7 +1390,7 @@
           "Payroll"
         ],
         "summary": "PUT payroll employees/{employeeId}/compensation",
-        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; attendanceAllowanceMinor optional: when present, including zero, it overrides the company allowance for that effective date; absence falls back to the company policy. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.",
+        "description": "Requires the `manage_compensation` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. GET returns all compensation versions as a data array ordered effectiveFrom descending, then version descending. PUT appends a version; valid local effective date, nonnegative integer money <= 1000000000000, and deductionEligible required; policyId optional: omitted preserves the assignment effective at effectiveFrom; explicit null restores company default. A non-null stable policy ID must exist, have a version effective on effectiveFrom and cover every employee branch. Invalid ID is 404; not-yet-effective assignment is 400; scope mismatch is 403. attendanceAllowanceMinor optional: when present, including zero, it overrides the applicable policy allowance for that effective date; absence falls back to the applicable assigned policy or company default. Employment dates remain separate employee hireDate/terminationDate fields, never inferred from this effective date. Optional createdBy is omitted when absent.",
         "operationId": "put_admin_payroll_employees_employeeId_compensation",
         "security": [
           {
@@ -2963,7 +2963,7 @@
           "Payroll"
         ],
         "summary": "POST payroll deductions/{id}/adjust",
-        "description": "Requires the `adjust_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY MID_MONTH_ALLOWANCE_CHANGE_REVIEW and MID_MONTH_ALLOWANCE_POLICY_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.",
+        "description": "Requires the `adjust_payroll` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires current summary expectedRevision, all three replacement nonnegative integer amounts (each <= 1000000000000), and trimmed reason of 3-1000 characters. Summary must be calculated and draft with unchanged sources. Stale revision/finalized or missing calculation: 409 PAYROLL_REVISION_CONFLICT. UNAPPROVED_ATTENDANCE, UNAPPROVED_LEAVE, OPEN_ATTENDANCE, SHIFT_NOT_FINISHED, MISSING_COMPENSATION, MISSING_POLICY, POLICY_SCOPE_REVIEW, MID_MONTH_SALARY_POLICY_REVIEW, MID_MONTH_ALLOWANCE_CHANGE_REVIEW and MID_MONTH_ALLOWANCE_POLICY_REVIEW block adjustment. Allowance exceeding the remaining chronological balance: 400. Accepted adjustment replays the entire ledger and increments the summary revision.",
         "operationId": "post_admin_payroll_deductions_id_adjust",
         "security": [
           {
@@ -4596,6 +4596,1500 @@
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/MonthlyPayrollSummary"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "required": [
+                        "pagination"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, validation failure, or missing idempotency key",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or token invalid",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, permission, CSRF, or branch access denied",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Route or resource not found",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, stale-version, state, idempotency, or booking conflict",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal server error",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MongoDB, Redis, provider, configuration, or request-protection dependency unavailable",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payroll/policies": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "List named deduction policies and company default",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires admin manage_payroll_policy and all-branch access, as for company policy. GET list is paginated, one latest-appended version per family including company default, roots ordered ID ascending. Detail returns latest appended version including future versions; history is paginated version descending. policyId is the stable version-1 record ID; _id identifies each immutable version. POST accepts name, rules and immutable allBranches/branchIds scope. Scoped branch IDs must exist; assignments must cover every employee branch. PUT requires expectedVersion and appends rules/name; stale edits return 409 PAYROLL_POLICY_REVISION_CONFLICT. Scope cannot be changed. Optional allowance modes preserve latest values when omitted. Effective dates may be historical or future; payroll resolves the last effectiveFrom <= each local day, then highest version on equal dates. Missing/inapplicable assigned policies block reviews, never silently fall back. Policy changes invalidate affected drafts; finalized snapshots remain immutable. Existing /policy GET/PUT remains company-default only.",
+        "operationId": "get_admin_payroll_policies",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "One-based page number.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page; maximum 100.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NamedPayrollPolicy"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "required": [
+                        "pagination"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, validation failure, or missing idempotency key",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or token invalid",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, permission, CSRF, or branch access denied",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Route or resource not found",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, stale-version, state, idempotency, or booking conflict",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal server error",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MongoDB, Redis, provider, configuration, or request-protection dependency unavailable",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Create named deduction policy",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires admin manage_payroll_policy and all-branch access, as for company policy. GET list is paginated, one latest-appended version per family including company default, roots ordered ID ascending. Detail returns latest appended version including future versions; history is paginated version descending. policyId is the stable version-1 record ID; _id identifies each immutable version. POST accepts name, rules and immutable allBranches/branchIds scope. Scoped branch IDs must exist; assignments must cover every employee branch. PUT requires expectedVersion and appends rules/name; stale edits return 409 PAYROLL_POLICY_REVISION_CONFLICT. Scope cannot be changed. Optional allowance modes preserve latest values when omitted. Effective dates may be historical or future; payroll resolves the last effectiveFrom <= each local day, then highest version on equal dates. Missing/inapplicable assigned policies block reviews, never silently fall back. Policy changes invalidate affected drafts; finalized snapshots remain immutable. Existing /policy GET/PUT remains company-default only.",
+        "operationId": "post_admin_payroll_policies",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayrollPolicyCreateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/NamedPayrollPolicy"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, validation failure, or missing idempotency key",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or token invalid",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, permission, CSRF, or branch access denied",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Route or resource not found",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, stale-version, state, idempotency, or booking conflict",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds REQUEST_BODY_LIMIT",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Request media type, charset, or encoding is unsupported",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal server error",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MongoDB, Redis, provider, configuration, or request-protection dependency unavailable",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payroll/policies/{policyId}": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Read latest appended policy version",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires admin manage_payroll_policy and all-branch access, as for company policy. GET list is paginated, one latest-appended version per family including company default, roots ordered ID ascending. Detail returns latest appended version including future versions; history is paginated version descending. policyId is the stable version-1 record ID; _id identifies each immutable version. POST accepts name, rules and immutable allBranches/branchIds scope. Scoped branch IDs must exist; assignments must cover every employee branch. PUT requires expectedVersion and appends rules/name; stale edits return 409 PAYROLL_POLICY_REVISION_CONFLICT. Scope cannot be changed. Optional allowance modes preserve latest values when omitted. Effective dates may be historical or future; payroll resolves the last effectiveFrom <= each local day, then highest version on equal dates. Missing/inapplicable assigned policies block reviews, never silently fall back. Policy changes invalidate affected drafts; finalized snapshots remain immutable. Existing /policy GET/PUT remains company-default only.",
+        "operationId": "get_admin_payroll_policies_policyId",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "policyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/NamedPayrollPolicy"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, validation failure, or missing idempotency key",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or token invalid",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, permission, CSRF, or branch access denied",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Route or resource not found",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, stale-version, state, idempotency, or booking conflict",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal server error",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MongoDB, Redis, provider, configuration, or request-protection dependency unavailable",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Append named policy version",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires admin manage_payroll_policy and all-branch access, as for company policy. GET list is paginated, one latest-appended version per family including company default, roots ordered ID ascending. Detail returns latest appended version including future versions; history is paginated version descending. policyId is the stable version-1 record ID; _id identifies each immutable version. POST accepts name, rules and immutable allBranches/branchIds scope. Scoped branch IDs must exist; assignments must cover every employee branch. PUT requires expectedVersion and appends rules/name; stale edits return 409 PAYROLL_POLICY_REVISION_CONFLICT. Scope cannot be changed. Optional allowance modes preserve latest values when omitted. Effective dates may be historical or future; payroll resolves the last effectiveFrom <= each local day, then highest version on equal dates. Missing/inapplicable assigned policies block reviews, never silently fall back. Policy changes invalidate affected drafts; finalized snapshots remain immutable. Existing /policy GET/PUT remains company-default only.",
+        "operationId": "put_admin_payroll_policies_policyId",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "policyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayrollPolicyUpdateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/NamedPayrollPolicy"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, validation failure, or missing idempotency key",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or token invalid",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, permission, CSRF, or branch access denied",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Route or resource not found",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, stale-version, state, idempotency, or booking conflict",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds REQUEST_BODY_LIMIT",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Request media type, charset, or encoding is unsupported",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal server error",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MongoDB, Redis, provider, configuration, or request-protection dependency unavailable",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payroll/policies/{policyId}/history": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Read policy version history",
+        "description": "Requires the `manage_payroll_policy` permission. Employees can access only their own data; admin access requires every employee branch. Monetary amounts are integer minor units. Percentage fields use basis points. Writes/finalization require a MongoDB replica set; finalized months are immutable. Source reviews must be resolved before finalization. Requires admin manage_payroll_policy and all-branch access, as for company policy. GET list is paginated, one latest-appended version per family including company default, roots ordered ID ascending. Detail returns latest appended version including future versions; history is paginated version descending. policyId is the stable version-1 record ID; _id identifies each immutable version. POST accepts name, rules and immutable allBranches/branchIds scope. Scoped branch IDs must exist; assignments must cover every employee branch. PUT requires expectedVersion and appends rules/name; stale edits return 409 PAYROLL_POLICY_REVISION_CONFLICT. Scope cannot be changed. Optional allowance modes preserve latest values when omitted. Effective dates may be historical or future; payroll resolves the last effectiveFrom <= each local day, then highest version on equal dates. Missing/inapplicable assigned policies block reviews, never silently fall back. Policy changes invalidate affected drafts; finalized snapshots remain immutable. Existing /policy GET/PUT remains company-default only.",
+        "operationId": "get_admin_payroll_policies_policyId_history",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "policyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{24}$"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "One-based page number.",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page; maximum 100.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NamedPayrollPolicy"
                       }
                     },
                     "meta": {
@@ -74223,6 +75717,365 @@
         ],
         "additionalProperties": false
       },
+      "PayrollPolicyCreateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "allBranches": {
+            "default": true,
+            "type": "boolean"
+          },
+          "branchIds": {
+            "default": [],
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            }
+          },
+          "rules": {
+            "type": "object",
+            "properties": {
+              "effectiveFrom": {
+                "type": "string",
+                "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "attendanceAllowanceMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "allowanceProrationMode": {
+                "description": "Omitted legacy setting means full allowance for any eligible employment days; calendar_days weights by eligible days over all calendar days",
+                "type": "string",
+                "enum": [
+                  "full",
+                  "calendar_days"
+                ]
+              },
+              "allowanceChangeMode": {
+                "description": "Omitted means review: rate changes during employment block finalization. weighted blends effective daily rates; never resets the remaining allowance",
+                "type": "string",
+                "enum": [
+                  "review",
+                  "weighted"
+                ]
+              },
+              "salaryProrationMode": {
+                "type": "string",
+                "enum": [
+                  "calendar_days",
+                  "month_start"
+                ]
+              },
+              "halfDayFineMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "divisorMode": {
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "scheduled"
+                ]
+              },
+              "fixedDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 366
+              },
+              "fullDayBasicBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "fullDayAllowanceBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "halfDayBasicBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "halfDayAllowanceBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "monthlyLateExcuses": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "halfDayThresholdMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              "graceConsumesExcuse": {
+                "type": "boolean"
+              },
+              "halfDayConsumesExcuse": {
+                "type": "boolean"
+              },
+              "halfDayAdditionalFine": {
+                "type": "boolean"
+              },
+              "lateTiers": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "overMinutes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1440
+                    },
+                    "throughMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1440
+                    },
+                    "fineMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    }
+                  },
+                  "required": [
+                    "overMinutes",
+                    "throughMinutes",
+                    "fineMinor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "effectiveFrom",
+              "enabled",
+              "attendanceAllowanceMinor",
+              "salaryProrationMode",
+              "halfDayFineMinor",
+              "divisorMode",
+              "fixedDays",
+              "fullDayBasicBps",
+              "fullDayAllowanceBps",
+              "halfDayBasicBps",
+              "halfDayAllowanceBps",
+              "monthlyLateExcuses",
+              "halfDayThresholdMinutes",
+              "graceConsumesExcuse",
+              "halfDayConsumesExcuse",
+              "halfDayAdditionalFine",
+              "lateTiers"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "rules"
+        ],
+        "additionalProperties": false
+      },
+      "PayrollPolicyUpdateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "rules": {
+            "type": "object",
+            "properties": {
+              "effectiveFrom": {
+                "type": "string",
+                "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "attendanceAllowanceMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "allowanceProrationMode": {
+                "description": "Omitted legacy setting means full allowance for any eligible employment days; calendar_days weights by eligible days over all calendar days",
+                "type": "string",
+                "enum": [
+                  "full",
+                  "calendar_days"
+                ]
+              },
+              "allowanceChangeMode": {
+                "description": "Omitted means review: rate changes during employment block finalization. weighted blends effective daily rates; never resets the remaining allowance",
+                "type": "string",
+                "enum": [
+                  "review",
+                  "weighted"
+                ]
+              },
+              "salaryProrationMode": {
+                "type": "string",
+                "enum": [
+                  "calendar_days",
+                  "month_start"
+                ]
+              },
+              "halfDayFineMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "divisorMode": {
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "scheduled"
+                ]
+              },
+              "fixedDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 366
+              },
+              "fullDayBasicBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "fullDayAllowanceBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "halfDayBasicBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "halfDayAllowanceBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "monthlyLateExcuses": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "halfDayThresholdMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              "graceConsumesExcuse": {
+                "type": "boolean"
+              },
+              "halfDayConsumesExcuse": {
+                "type": "boolean"
+              },
+              "halfDayAdditionalFine": {
+                "type": "boolean"
+              },
+              "lateTiers": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "overMinutes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1440
+                    },
+                    "throughMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1440
+                    },
+                    "fineMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    }
+                  },
+                  "required": [
+                    "overMinutes",
+                    "throughMinutes",
+                    "fineMinor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "effectiveFrom",
+              "enabled",
+              "attendanceAllowanceMinor",
+              "salaryProrationMode",
+              "halfDayFineMinor",
+              "divisorMode",
+              "fixedDays",
+              "fullDayBasicBps",
+              "fullDayAllowanceBps",
+              "halfDayBasicBps",
+              "halfDayAllowanceBps",
+              "monthlyLateExcuses",
+              "halfDayThresholdMinutes",
+              "graceConsumesExcuse",
+              "halfDayConsumesExcuse",
+              "halfDayAdditionalFine",
+              "lateTiers"
+            ],
+            "additionalProperties": false
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Latest appended policy version, including future-dated versions. Stale edits return 409 PAYROLL_POLICY_REVISION_CONFLICT."
+          }
+        },
+        "required": [
+          "rules",
+          "expectedVersion"
+        ],
+        "additionalProperties": false
+      },
+      "PayrollPolicyListQuery": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "default": 25,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
       "PayrollPolicyInput": {
         "type": "object",
         "properties": {
@@ -74372,6 +76225,18 @@
       "CompensationInput": {
         "type": "object",
         "properties": {
+          "policyId": {
+            "description": "Stable deduction policy ID. Explicit null selects company default; omitted on a compensation write preserves the assignment effective at effectiveFrom. Legacy absence means company default.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f\\d]{24}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "effectiveFrom": {
             "type": "string",
             "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
@@ -81165,6 +83030,18 @@
           "compensation": {
             "type": "object",
             "properties": {
+              "policyId": {
+                "description": "Stable deduction policy ID. Explicit null selects company default; omitted on a compensation write preserves the assignment effective at effectiveFrom. Legacy absence means company default.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-f\\d]{24}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "effectiveFrom": {
                 "type": "string",
                 "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
@@ -81484,6 +83361,18 @@
           "compensation": {
             "type": "object",
             "properties": {
+              "policyId": {
+                "description": "Stable deduction policy ID. Explicit null selects company default; omitted on a compensation write preserves the assignment effective at effectiveFrom. Legacy absence means company default.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-f\\d]{24}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "effectiveFrom": {
                 "type": "string",
                 "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
@@ -90238,6 +92127,25 @@
             "pattern": "^[a-fA-F0-9]{24}$",
             "example": "66a8f2d4e32ca95652a73f11"
           },
+          "policyId": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "name": {
+            "type": "string"
+          },
+          "allBranches": {
+            "type": "boolean"
+          },
+          "branchIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{24}$",
+              "example": "66a8f2d4e32ca95652a73f11"
+            }
+          },
           "singletonKey": {
             "type": "string"
           },
@@ -90420,6 +92328,220 @@
         ],
         "additionalProperties": true
       },
+      "NamedPayrollPolicy": {
+        "type": "object",
+        "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "policyId": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "name": {
+            "type": "string"
+          },
+          "allBranches": {
+            "type": "boolean"
+          },
+          "branchIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{24}$",
+              "example": "66a8f2d4e32ca95652a73f11"
+            }
+          },
+          "singletonKey": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "rules": {
+            "type": "object",
+            "properties": {
+              "effectiveFrom": {
+                "type": "string",
+                "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "attendanceAllowanceMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "allowanceProrationMode": {
+                "description": "Omitted legacy setting means full allowance for any eligible employment days; calendar_days weights by eligible days over all calendar days",
+                "type": "string",
+                "enum": [
+                  "full",
+                  "calendar_days"
+                ]
+              },
+              "allowanceChangeMode": {
+                "description": "Omitted means review: rate changes during employment block finalization. weighted blends effective daily rates; never resets the remaining allowance",
+                "type": "string",
+                "enum": [
+                  "review",
+                  "weighted"
+                ]
+              },
+              "salaryProrationMode": {
+                "type": "string",
+                "enum": [
+                  "calendar_days",
+                  "month_start"
+                ]
+              },
+              "halfDayFineMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "divisorMode": {
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "scheduled"
+                ]
+              },
+              "fixedDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 366
+              },
+              "fullDayBasicBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "fullDayAllowanceBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "halfDayBasicBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "halfDayAllowanceBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "monthlyLateExcuses": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "halfDayThresholdMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              "graceConsumesExcuse": {
+                "type": "boolean"
+              },
+              "halfDayConsumesExcuse": {
+                "type": "boolean"
+              },
+              "halfDayAdditionalFine": {
+                "type": "boolean"
+              },
+              "lateTiers": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "overMinutes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1440
+                    },
+                    "throughMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1440
+                    },
+                    "fineMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    }
+                  },
+                  "required": [
+                    "overMinutes",
+                    "throughMinutes",
+                    "fineMinor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "effectiveFrom",
+              "enabled",
+              "attendanceAllowanceMinor",
+              "salaryProrationMode",
+              "halfDayFineMinor",
+              "divisorMode",
+              "fixedDays",
+              "fullDayBasicBps",
+              "fullDayAllowanceBps",
+              "halfDayBasicBps",
+              "halfDayAllowanceBps",
+              "monthlyLateExcuses",
+              "halfDayThresholdMinutes",
+              "graceConsumesExcuse",
+              "halfDayConsumesExcuse",
+              "halfDayAdditionalFine",
+              "lateTiers"
+            ],
+            "additionalProperties": false
+          },
+          "createdBy": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{24}$",
+            "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "_id",
+          "policyId",
+          "name",
+          "allBranches",
+          "branchIds",
+          "singletonKey",
+          "version",
+          "effectiveFrom",
+          "rules",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true
+      },
       "EmployeeCompensation": {
         "type": "object",
         "properties": {
@@ -90427,6 +92549,18 @@
             "type": "string",
             "pattern": "^[a-fA-F0-9]{24}$",
             "example": "66a8f2d4e32ca95652a73f11"
+          },
+          "policyId": {
+            "description": "Stable deduction policy ID. Explicit null selects company default; omitted on a compensation write preserves the assignment effective at effectiveFrom. Legacy absence means company default.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f\\d]{24}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "effectiveFrom": {
             "type": "string",
@@ -90685,6 +92819,25 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "policyId": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{24}$",
+                "example": "66a8f2d4e32ca95652a73f11"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "policySource": {
+                "type": "string",
+                "enum": [
+                  "company",
+                  "policy"
+                ]
               }
             },
             "required": [
@@ -90707,11 +92860,23 @@
               "lateTiers"
             ],
             "additionalProperties": true,
-            "description": "Rules actually used by the engine, including its disabled fallback when no effective policy exists; not proof of a persisted policy record."
+            "description": "Rules actually used by the engine. Newly calculated lines with a persisted policy include stable policyId, version, name and policySource; legacy snapshots and disabled MISSING_POLICY fallbacks omit metadata. Not proof of a persisted policy when metadata is absent."
           },
           "salarySnapshot": {
             "type": "object",
             "properties": {
+              "policyId": {
+                "description": "Stable deduction policy ID. Explicit null selects company default; omitted on a compensation write preserves the assignment effective at effectiveFrom. Legacy absence means company default.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-f\\d]{24}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "effectiveFrom": {
                 "type": "string",
                 "description": "Real local calendar date in YYYY-MM-DD format; invalid dates are rejected"
@@ -90957,8 +93122,21 @@
                   "type": "string",
                   "enum": [
                     "employee",
-                    "company"
+                    "company",
+                    "policy"
                   ]
+                },
+                "policyId": {
+                  "type": "string",
+                  "pattern": "^[a-fA-F0-9]{24}$",
+                  "example": "66a8f2d4e32ca95652a73f11"
+                },
+                "policyVersion": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "policyName": {
+                  "type": "string"
                 }
               },
               "required": [

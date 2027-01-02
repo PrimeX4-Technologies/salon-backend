@@ -1,4 +1,4 @@
-import { appendCompensation } from "./payroll.service.js";
+import { appendCompensation, validateEmployeePolicyScope } from "./payroll.service.js";
 import { invalidatePayroll } from "./payroll-invalidation.js";
 import { Types, type ClientSession } from "mongoose";
 
@@ -25,7 +25,6 @@ import type {
 import { ApiError } from "../utils/ApiError.js";
 import { withTransaction } from "../utils/database.js";
 import { buildPaginationMeta } from "../utils/pagination.js";
-import { currentSystemDate } from "../utils/dateTime.js";
 import { createLocalUser } from "./auth.service.js";
 import {
   recordAudit,
@@ -288,7 +287,7 @@ class EmployeeService {
             session,
           );
 
-          if (input.compensation) await appendCompensation(employee._id, input.compensation, context, session);
+          if (input.compensation) await appendCompensation(employee._id, input.compensation, context, session, employee.branchIds);
 
           if (userId) {
             const access = input.access ?? {
@@ -443,8 +442,9 @@ class EmployeeService {
         );
         if (input.compensation) {
           if (!scope.permissions.includes("manage_compensation")) throw ApiError.forbidden("Compensation permission is required");
-          await appendCompensation(employee._id, input.compensation, context, session);
+          await appendCompensation(employee._id, input.compensation, context, session, employee.branchIds);
         }
+        if (input.branchIds !== undefined) await validateEmployeePolicyScope(employee._id, employee.branchIds, session);
         await employee.save({ session });
         await invalidatePayroll(employee._id, session);
 
