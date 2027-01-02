@@ -156,6 +156,7 @@ const convertZodSchema = (schema: ZodType): OpenApiSchema => {
  * This keeps Swagger/Postman field constraints in lockstep with Express.
  */
 const zodInputSchemas = {
+  PayrollPolicyCreateInput: payroll.namedPolicyCreateSchema, PayrollPolicyUpdateInput: payroll.namedPolicyUpdateSchema, PayrollPolicyListQuery: payroll.policyListQuerySchema,
   PayrollPolicyInput: payroll.policySchema, CompensationInput: payroll.compensationSchema,
   PayrollQuery: payroll.payrollQuerySchema, PayrollRecalculateInput: payroll.recalculateSchema,
   PayrollFinalizeInput: payroll.finalizeSchema, PayrollAdjustmentInput: payroll.adjustmentSchema,
@@ -1435,8 +1436,13 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
     required: ["access"], additionalProperties: false,
   },
   PayrollPolicy: {
-    ...documentSchema({ singletonKey: { type: "string" }, version: { type: "integer" }, effectiveFrom: localDate,
+    ...documentSchema({ policyId: objectId, name: { type: "string" }, allBranches: { type: "boolean" }, branchIds: arrayOf(objectId), singletonKey: { type: "string" }, version: { type: "integer" }, effectiveFrom: localDate,
       rules: convertZodSchema(payroll.policySchema), createdBy: objectId }, ["singletonKey", "version", "effectiveFrom", "rules"]),
+    additionalProperties: true,
+  },
+  NamedPayrollPolicy: {
+    ...documentSchema({ policyId: objectId, name: { type: "string" }, allBranches: { type: "boolean" }, branchIds: arrayOf(objectId), singletonKey: { type: "string" }, version: { type: "integer", minimum: 1 }, effectiveFrom: localDate, rules: convertZodSchema(payroll.policySchema), createdBy: objectId },
+      ["policyId", "name", "allBranches", "branchIds", "singletonKey", "version", "effectiveFrom", "rules"]),
     additionalProperties: true,
   },
   EmployeeCompensation: {
@@ -1452,7 +1458,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       ...Object.fromEntries(["basicMinor", "allowanceMinor", "fineMinor", "allowanceBeforeMinor", "allowanceAfterMinor", "revision"].map((key) => [key, { type: "integer" }])),
       ...Object.fromEntries(["delayMinutes", "graceMinutes", "scheduledMinutes", "paidMinutes", "unpaidMinutes"].map((key) => [key, { type: "number" }])),
       excuseUsed: { type: "boolean" },
-      policySnapshot: { ...convertZodSchema(payroll.policySchema), additionalProperties: true, description: "Rules actually used by the engine, including its disabled fallback when no effective policy exists; not proof of a persisted policy record." },
+      policySnapshot: { ...convertZodSchema(payroll.policySchema), properties: { ...(convertZodSchema(payroll.policySchema).properties as Record<string, OpenApiSchema>), policyId: objectId, version: { type: "integer", minimum: 1 }, name: { type: "string" }, policySource: enumString(["company", "policy"]) }, additionalProperties: true, description: "Rules actually used by the engine. Newly calculated lines with a persisted policy include stable policyId, version, name and policySource; legacy snapshots and disabled MISSING_POLICY fallbacks omit metadata. Not proof of a persisted policy when metadata is absent." },
       salarySnapshot: { ...convertZodSchema(payroll.compensationSchema), additionalProperties: true, description: "Compensation actually used by the engine. MISSING_COMPENSATION review identifies the existing fallback (zero basic salary, deductionEligible false); metadata is present only for persisted compensation." },
       adjustment: { type: "object", properties: { reason: { type: "string" }, actorUserId: { type: "string" }, at: dateTime, stale: { type: "boolean" } }, required: ["reason", "actorUserId", "at"], additionalProperties: true },
     }, ["employeeId", "month", "key", "date", "kind", "sourceIds", "review", "approvalStatus", "revision",
@@ -1476,7 +1482,7 @@ export const responseSchemas: Record<string, OpenApiSchema> = {
       contractualRates: arrayOf({ type: "object", properties: {
         from: localDate, through: localDate, compensationEffectiveFrom: nullable(localDate),
         basicMonthlyMinor: nullable({ type: "integer", minimum: 0 }), attendanceAllowanceMinor: { type: "integer", minimum: 0 },
-        allowanceSource: enumString(["employee", "company"]),
+        allowanceSource: enumString(["employee", "company", "policy"]), policyId: objectId, policyVersion: { type: "integer", minimum: 1 }, policyName: { type: "string" },
       }, required: ["from", "through", "compensationEffectiveFrom", "basicMonthlyMinor", "attendanceAllowanceMinor", "allowanceSource"], additionalProperties: false }),
     },
     required: ["hireDate", "terminationDate", "employmentStartKnown", "calendarDays", "eligibleDays", "allowanceProrationMode", "allowanceChangeMode", "contractualRates"], additionalProperties: false,

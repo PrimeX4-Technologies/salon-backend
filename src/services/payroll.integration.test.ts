@@ -1,4 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { redisService } from "./redis.service.js";
+import { createNamedPolicy, updateNamedPolicy } from "./payroll-policies.js";
+import Branch from "../models/business/Branch.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import mongoose, { Types } from "mongoose";
 import { AttendanceDeductionPolicy, EmployeeCompensation, EmployeeDeduction, MonthlyPayrollSummary } from "../models/payroll/index.js";
 import AttendanceRecord from "../models/attendance/AttendanceRecord.js";
@@ -29,7 +32,7 @@ describe.skipIf(!uri)("payroll MongoDB transactions", () => {
   afterAll(async () => { await mongoose.disconnect(); });
   beforeEach(async () => {
     for (const model of [AttendanceDeductionPolicy, EmployeeCompensation, EmployeeDeduction, MonthlyPayrollSummary,
-      AttendanceRecord, BranchAttendanceSettings, Employee, TimeOff, CalendarBlock, EmployeeSchedule, AuditLog, StaffAccess]) await model.collection.deleteMany({});
+      AttendanceRecord, BranchAttendanceSettings, Employee, TimeOff, CalendarBlock, EmployeeSchedule, AuditLog, StaffAccess, Branch]) await model.collection.deleteMany({});
     await Employee.create({ _id: employeeId, employeeCode: "PAYROLLTEST", name: "Payroll Test", branchIds: [branchId], status: "active" });
     await BranchAttendanceSettings.create({ branchId, latitude: 0, longitude: 0, radiusMeters: 100, maximumAccuracyMeters: 100, lateGraceMinutes: 15 });
     await savePolicy({ ...INITIAL_POLICY, enabled: true }, audit);
@@ -252,4 +255,120 @@ describe.skipIf(!uri)("payroll MongoDB transactions", () => {
     expect((await EmployeeDeduction.findOne({ employeeId, date: "2026-01-28" }))?.basicMinor).toBe(145161);
     expect(await EmployeeDeduction.countDocuments({ employeeId })).toBe(4);
   });
+  const assign = (id: Types.ObjectId, policyId: string | null | undefined, basicMonthlyMinor = 4000000, effectiveFrom = "2026-01-01", attendanceAllowanceMinor?: number) =>
+    mongoose.connection.transaction(session => appendCompensation(id, { policyId, basicMonthlyMinor, effectiveFrom, deductionEligible: true, ...(attendanceAllowanceMinor === undefined ? {} : { attendanceAllowanceMinor }) }, audit, session));
+  const named = (name: string, patch: Partial<typeof INITIAL_POLICY> = {}) => createNamedPolicy({ name, rules: { ...INITIAL_POLICY, enabled: true, ...patch } }, audit);
+  it("uses independent salaries under one named policy and different rules under another", async () => {
+    const policy = await named("Standard", { fixedDays: 20, fullDayAllowanceBps: 0, attendanceAllowanceMinor: 800000 });
+    const alternative = await named("Alternative", { fixedDays: 20, fullDayBasicBps: 5000, fullDayAllowanceBps: 0, attendanceAllowanceMinor: 1200000 });
+    const other = await Employee.create({ employeeCode: "NAMED-OTHER", name: "Other", branchIds: [branchId] });
+    await assign(employeeId, String(policy.policyId), 3000000, "2026-01-01", 0);
+    await assign(other._id, String(policy.policyId), 6000000);
+    const entry = await attendance("2026-01-02");
+    await AttendanceRecord.create({ ...entry.toObject(), _id: new Types.ObjectId(), employeeId: other._id });
+    const first = await recalculatePayroll(String(employeeId), "2026-01"), second = await recalculatePayroll(String(other._id), "2026-01");
+    expect(first.totals).toMatchObject({ basicMonthlyMinor: 3000000, basicDeductionMinor: 150000, allowanceMinor: 0 });
+    expect(second.totals).toMatchObject({ basicMonthlyMinor: 6000000, basicDeductionMinor: 300000, allowanceMinor: 800000 });
+    expect(second.earningsSnapshot?.contractualRates[0]).toMatchObject({ policyId: String(policy.policyId), policyVersion: 1, allowanceSource: "policy" });
+    await assign(other._id, String(alternative.policyId), 6000000);
+    expect((await recalculatePayroll(String(other._id), "2026-01")).totals).toMatchObject({ basicDeductionMinor: 150000, allowanceMinor: 1200000 });
+  });
+  it("resolves reassignment chronologically, preserves omitted assignment and explicitly restores default", async () => {
+    const first = await named("First", { fixedDays: 20, fullDayBasicBps: 10000, attendanceAllowanceMinor: 0 });
+    const second = await named("Second", { fixedDays: 20, fullDayBasicBps: 5000, attendanceAllowanceMinor: 0 });
+    await assign(employeeId, String(first.policyId), 3000000);
+    await assign(employeeId, String(second.policyId), 3000000, "2026-01-16");
+    await attendance("2026-01-02"); await attendance("2026-01-20");
+    await recalculatePayroll(String(employeeId), "2026-01");
+    expect((await EmployeeDeduction.findOne({ employeeId, date: "2026-01-02" }))?.basicMinor).toBe(150000);
+    expect((await EmployeeDeduction.findOne({ employeeId, date: "2026-01-20" }))?.basicMinor).toBe(75000);
+    const salaryOnly = await assign(employeeId, undefined, 5000000, "2026-02-01");
+    expect(salaryOnly.policyId).toBe(String(second.policyId));
+    const fallback = await assign(employeeId, null, 5000000, "2026-02-15"); expect(fallback.policyId).toBeNull();
+    await assign(employeeId, null, 5000000, "2026-02-01", 0);
+    const reset = await recalculatePayroll(String(employeeId), "2026-02");
+    expect(reset.earningsSnapshot?.contractualRates.every(rate => rate.allowanceSource === "employee")).toBe(false);
+    expect(reset.earningsSnapshot?.contractualRates.at(-1)?.allowanceSource).toBe("company");
+  });
+  it("appends policy versions, invalidates only affected drafts and retains finalized snapshots", async () => {
+    const policy = await named("Versioned", { attendanceAllowanceMinor: 0 });
+    await assign(employeeId, String(policy.policyId));
+    const draft = await recalculatePayroll(String(employeeId), "2026-01");
+    const finalized = await finalizePayroll(String(employeeId), "2026-01", draft.revision, audit);
+    await recalculatePayroll(String(employeeId), "2026-02");
+    const unassigned = await Employee.create({ employeeCode: "DEFAULT-OTHER", name: "Default Other", branchIds: [branchId] });
+    await assign(unassigned._id, null);
+    const unaffected = await recalculatePayroll(String(unassigned._id), "2026-02");
+    const updated = await updateNamedPolicy(String(policy.policyId), { expectedVersion: 1, name: "Renamed", rules: { ...policy.rules, fullDayBasicBps: 5000 } }, audit);
+    expect(updated.version).toBe(2); expect(updated.policyId).toEqual(policy.policyId);
+    expect((await MonthlyPayrollSummary.findOne({ employeeId, month: "2026-02" }))?.sourceFingerprint).toBeUndefined();
+    expect((await MonthlyPayrollSummary.findById(unaffected._id))?.sourceFingerprint).toBe(unaffected.sourceFingerprint);
+    expect((await recalculatePayroll(String(employeeId), "2026-01", audit, false)).toObject()).toMatchObject({ totals: finalized.totals, policySnapshots: finalized.policySnapshots });
+    await expect(updateNamedPolicy(String(policy.policyId), { expectedVersion: 1, rules: policy.rules }, audit)).rejects.toMatchObject({ code: "PAYROLL_POLICY_REVISION_CONFLICT" });
+  });
+  it("selects effective policy versions per day and preserves allowance change reviews", async () => {
+    const policy = await named("Effective", { attendanceAllowanceMinor: 100000, fullDayAllowanceBps: 0 });
+    await assign(employeeId, String(policy.policyId));
+    await updateNamedPolicy(String(policy.policyId), { expectedVersion: 1, rules: { ...policy.rules, effectiveFrom: "2026-01-16", attendanceAllowanceMinor: 200000 } }, audit);
+    const result = await recalculatePayroll(String(employeeId), "2026-01");
+    expect(result.earningsSnapshot?.contractualRates.map(rate => [rate.from, rate.through, rate.policyVersion])).toEqual([["2026-01-01", "2026-01-15", 1], ["2026-01-16", "2026-01-31", 2]]);
+    expect(result.totals?.review).toContain("2026-01-01:MID_MONTH_ALLOWANCE_CHANGE_REVIEW");
+    await expect(finalizePayroll(String(employeeId), "2026-01", result.revision, audit)).rejects.toThrow("Resolve payroll reviews");
+  });
+  it("rejects invalid policy IDs, ineffective assignments and scope violations without appending compensation", async () => {
+    const count = await EmployeeCompensation.countDocuments({ employeeId });
+    await expect(assign(employeeId, String(new Types.ObjectId()))).rejects.toMatchObject({ code: "PAYROLL_POLICY_NOT_FOUND" });
+    const future = await named("Future", { effectiveFrom: "2027-06-01" });
+    await expect(assign(employeeId, String(future.policyId))).rejects.toMatchObject({ code: "PAYROLL_POLICY_NOT_EFFECTIVE" });
+    const branch = await Branch.create({ name: "Scoped Test", code: "POLICY-SCOPE" });
+    const scoped = await createNamedPolicy({ name: "Scoped", allBranches: false, branchIds: [String(branch._id)], rules: { ...INITIAL_POLICY, enabled: true } }, audit);
+    await expect(assign(employeeId, String(scoped.policyId))).rejects.toMatchObject({ code: "PAYROLL_POLICY_SCOPE_FORBIDDEN" });
+    expect(await EmployeeCompensation.countDocuments({ employeeId })).toBe(count);
+  });
+  it("serializes concurrent policy edits with optimistic version protection", async () => {
+    const policy = await named("Concurrent");
+    const results = await Promise.allSettled([1, 2].map(() => updateNamedPolicy(String(policy.policyId), { expectedVersion: 1, rules: policy.rules }, audit)));
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find(result => result.status === "rejected")).toMatchObject({ reason: { code: "PAYROLL_POLICY_REVISION_CONFLICT" } });
+    expect(await AttendanceDeductionPolicy.countDocuments({ singletonKey: policy.singletonKey })).toBe(2);
+  });
+
+  it("accepts named policies through employee create/update and rolls back invalid source writes", async () => {
+    const policy = await named("Staff Contract");
+    const scope = { allBranches: true, branchIds: [], permissions: ["manage_staff", "manage_compensation"] };
+    const input = createEmployeeBodySchema.parse({ employeeCode: "POLICY-STAFF", name: "Assigned Staff", compensation: { policyId: String(policy.policyId), effectiveFrom: "2026-01-01", basicMonthlyMinor: 1234567, attendanceAllowanceMinor: 0, deductionEligible: true } });
+    const created = await employeeService.create(input, audit, scope);
+    expect((await EmployeeCompensation.findOne({ employeeId: created.employee._id }))?.policyId).toBe(String(policy.policyId));
+    await employeeService.update(String(created.employee._id), { compensation: { effectiveFrom: "2026-02-01", basicMonthlyMinor: 2345678, deductionEligible: true } }, audit, scope);
+    expect((await EmployeeCompensation.findOne({ employeeId: created.employee._id }).sort({ version: -1 }))?.policyId).toBe(String(policy.policyId));
+    await expect(employeeService.create(createEmployeeBodySchema.parse({ ...input, employeeCode: "INVALID-POLICY-STAFF", compensation: { ...input.compensation, policyId: String(new Types.ObjectId()) } }), audit, scope)).rejects.toMatchObject({ code: "PAYROLL_POLICY_NOT_FOUND" });
+    expect(await Employee.exists({ employeeCode: "INVALID-POLICY-STAFF" })).toBeNull();
+    expect(created.employee).not.toHaveProperty("compensation");
+  });
+  it("validates policy scope against proposed employee branches and normalizes ObjectId spelling", async () => {
+    // Mock only the existing Redis lease transport; employee validation, transaction,
+    // compensation/policy reads, rollback and persisted branch checks remain real.
+    vi.spyOn(redisService, "acquireReadWriteLease").mockImplementation((scope, mode) => Promise.resolve({ scope, mode, token: "policy-test" }));
+    vi.spyOn(redisService, "isReadWriteLeaseValid").mockResolvedValue(true);
+    vi.spyOn(redisService, "extendReadWriteLease").mockResolvedValue(true);
+    vi.spyOn(redisService, "releaseReadWriteLease").mockResolvedValue(true);
+    await Branch.create({ _id: branchId, name: "Assigned Branch", code: "ASSIGNED-BRANCH" });
+    const other = await Branch.create({ name: "Other Branch", code: "OTHER-BRANCH" });
+    const policy = await createNamedPolicy({ name: "Branch Plan", allBranches: false, branchIds: [String(branchId)], rules: { ...INITIAL_POLICY, enabled: true } }, audit);
+    const stored = await assign(employeeId, String(policy.policyId).toUpperCase());
+    expect(stored.policyId).toBe(String(policy.policyId));
+    await expect(employeeService.update(String(employeeId), { branchIds: [String(other._id)] }, audit, { allBranches: true, branchIds: [], permissions: ["manage_staff", "manage_compensation"] })).rejects.toMatchObject({ code: "PAYROLL_POLICY_SCOPE_FORBIDDEN" });
+    expect((await Employee.findById(employeeId))?.branchIds.map(String)).toEqual([String(branchId)]);
+  });
+
+  it("preserves new-joiner eligibility and explicit allowance under a named policy", async () => {
+    const policy = await named("Joiner");
+    await joining();
+    await assign(employeeId, String(policy.policyId), 4500000, "2026-12-28", 1000000);
+    await attendance("2026-12-02");
+    const summary = await recalculatePayroll(String(employeeId), "2026-12");
+    expect(summary.totals).toMatchObject({ basicMonthlyMinor: 580645, allowanceMinor: 1000000, adjustedSalaryMinor: 1580645, totalDeductionMinor: 0, review: [] });
+    expect(summary.earningsSnapshot?.contractualRates[0]).toMatchObject({ policyId: String(policy.policyId), policyVersion: 1, allowanceSource: "employee" });
+  });
+
 });

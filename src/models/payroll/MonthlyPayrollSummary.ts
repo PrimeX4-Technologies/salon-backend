@@ -10,7 +10,7 @@ export interface EarningsSnapshot {
   calendarDays: number; eligibleDays: number;
   allowanceProrationMode: "full" | "calendar_days"; allowanceChangeMode: "review" | "weighted";
   contractualRates: Array<{ from: string; through: string; compensationEffectiveFrom: string | null;
-    basicMonthlyMinor: number | null; attendanceAllowanceMinor: number; allowanceSource: "employee" | "company" }>;
+    basicMonthlyMinor: number | null; attendanceAllowanceMinor: number; allowanceSource: "employee" | "company" | "policy"; policyId?: string; policyVersion?: number; policyName?: string }>;
 }
 export interface SummaryRecord { employeeId: Types.ObjectId; month: string; status: "draft" | "finalized";
   revision: number; totals?: PayrollTotals; policySnapshots: PolicyRecord[]; salarySnapshots: CompensationRecord[];

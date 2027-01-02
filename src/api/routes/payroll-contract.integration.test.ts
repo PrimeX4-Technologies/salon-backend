@@ -272,4 +272,22 @@ describe.skipIf(!uri)("payroll HTTP/OpenAPI contracts on MongoDB", () => {
     const adjust = await post<LedgerJson>(`${root}/deductions/${String(line!._id)}/adjust`, { expectedRevision: draft.body.data.revision, basicMinor: 0, allowanceMinor: 0, fineMinor: 0, reason: "Cannot override source approval" });
     expect(adjust.status).toBe(409);
   });
+  it("documents named policy CRUD, paginated history and assignment responses exactly", async () => {
+    const created = await request(app).post(`${root}/policies`).auth(admin, { type: "bearer" }).send({ name: "HTTP Policy", rules: { ...INITIAL_POLICY, enabled: true } });
+    expect(created.status).toBe(200); contract(`${root}/policies`, created.body, "post");
+    const policy = typedResponse<{ policyId: string; rules: typeof INITIAL_POLICY }>(created).body.data;
+    const list = await get(`${root}/policies?limit=1&page=2`); expect(list.status).toBe(200); contract(`${root}/policies`, list.body); expect(list.body.data).toHaveLength(1);
+    const update = await request(app).put(`${root}/policies/${policy.policyId}`).auth(admin, { type: "bearer" }).send({ expectedVersion: 1, rules: { ...policy.rules, effectiveFrom: "2026-01-15" } });
+    expect(update.status).toBe(200); contract(`${root}/policies/{policyId}`, update.body, "put");
+    const detail = await get(`${root}/policies/${policy.policyId}`); contract(`${root}/policies/{policyId}`, detail.body);
+    const history = await get(`${root}/policies/${policy.policyId}/history?limit=1`); contract(`${root}/policies/{policyId}/history`, history.body); expect(history.body.meta.pagination.total).toBe(2);
+    const salary = await request(app).put(`${root}/employees/${String(employeeId)}/compensation`).auth(admin, { type: "bearer" }).send({ policyId: policy.policyId, effectiveFrom: "2026-01-01", basicMonthlyMinor: 4500000, attendanceAllowanceMinor: 0, deductionEligible: true });
+    expect(salary.status).toBe(200); contract(`${root}/employees/{employeeId}/compensation`, salary.body, "put");
+    const legacy = await get(`${root}/policy`); expect(legacy.body.data).toHaveLength(2);
+    expect((await get(`${root}/policies`, employee)).status).toBe(403);
+    expect((await get(`${root}/policies`, unprivileged)).status).toBe(403);
+    const scoped = await identity("admin", ["manage_payroll_policy"], [branchA]);
+    expect((await get(`${root}/policies`, scoped.token)).status).toBe(403);
+  });
+
 });

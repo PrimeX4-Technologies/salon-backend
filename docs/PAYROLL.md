@@ -113,3 +113,107 @@ files passed, including the disposable replica-set integration suites. OpenAPI
 was regenerated from implementation. The disposable server on port 27189 was
 stopped after testing. Existing Mongoose `new` option deprecation warnings remain;
 no application database, dependency or destructive migration change was made.
+
+
+## Named deduction policies and employee assignments
+
+The company-default `/admin/payroll/policy` GET/PUT remains compatible: GET returns
+only company versions, and PUT appends a company version. Named policies do not
+leak into that legacy list. The disabled initial rules and existing configured
+values are unchanged; no monetary values are added by this feature.
+
+New `/api/v1/admin/payroll` contracts:
+
+| Method / path | Request / response |
+| --- | --- |
+| GET `/policies?page=1&limit=25` | Paginated success envelope, one latest-appended version per family, including company default; ordered by stable root ID. Maximum limit 100. |
+| POST `/policies` | `{ name, rules, allBranches?, branchIds? }`; success envelope containing the immutable first version. `rules` uses the existing full policy validator. Default scope is all branches with empty branchIds. Scoped policies require existing, unique branch IDs. |
+| GET `/policies/{policyId}` | Single latest-appended version, including future-effective versions. |
+| PUT `/policies/{policyId}` | `{ rules, expectedVersion, name? }`; appends a version, never updates old rules. `expectedVersion` must equal the latest appended version or returns 409 `PAYROLL_POLICY_REVISION_CONFLICT`. |
+| GET `/policies/{policyId}/history?page=1&limit=25` | Paginated immutable versions, version descending. |
+
+Policy management retains `manage_payroll_policy`, admin role and all-branch
+access, including when creating a branch-scoped policy. Other granular admin
+payroll permissions and employee-only `view_own_payroll` access are unchanged.
+Policy scope is immutable: create another policy and reassign employees to change
+coverage. Names need not be unique; IDs identify policies. There is no delete API.
+Each new API policy record has `policyId`, `name`, `allBranches`, `branchIds`,
+`singletonKey`, `version`, `effectiveFrom`, `rules`, normal document ID/timestamps,
+and optional `createdBy`. `policyId` is the version-1 document ID, stable across
+versions; `_id` identifies one version. The company default uses its existing
+version-1 ID without rewriting legacy records. Detail/list show the latest
+appended version, not necessarily the version effective today; payroll resolves
+effective versions by local date.
+
+Existing compensation PUT and nested `compensation` on employee create/update
+accept `{ policyId?, basicMonthlyMinor, attendanceAllowanceMinor?,
+deductionEligible, effectiveFrom }`. Employment dates remain separate. Reassignment uses a complete compensation version
+with the existing required salary fields; there is no policy-only partial write or
+standalone assignment endpoint. Non-null
+policyId must identify a stable policy root, have a version effective on the
+compensation date, and cover **every** proposed employee branch. Unknown policy
+is 404 `PAYROLL_POLICY_NOT_FOUND`; no effective version is 400
+`PAYROLL_POLICY_NOT_EFFECTIVE`; insufficient policy coverage is 403
+`PAYROLL_POLICY_SCOPE_FORBIDDEN`. IDs are normalized, including uppercase hex.
+Branch edits validate current and future compensation assignments in the same
+transaction. Invalid employee creation/assignment rolls back employee,
+compensation and audit writes.
+
+- Explicit `policyId: null` selects company default from that compensation date.
+- Omitted `policyId` preserves the assignment effective on `effectiveFrom`,
+  ordered by effective date then version. Without a prior assignment, company
+  default applies. Older salary-edit clients therefore do not remove assignments.
+- Omitted allowance uses the applicable assigned policy's allowance, or company
+  default for unassigned employees. An explicit employee amount, including zero,
+  overrides that policy rate. An omitted allowance on a new compensation version
+  retains its existing meaning: use the policy rate, not the previous override.
+
+Every employment-eligible local day resolves its own effective compensation and
+then its assigned policy's last `effectiveFrom <= date`, with higher version
+winning ties. Future versions are ignored until effective. An assigned policy
+that becomes unavailable or out of scope is review-blocked rather than silently
+switching to company default. Daily policy snapshots include stable policy ID,
+version, name and source; summary policy snapshots include the versions actually
+used. Earnings contractual-rate segments also expose policyId/policyVersion/
+policyName and split at policy-version changes. `allowanceSource` adds `policy`
+for a named-policy default; legacy company and explicit employee cases retain
+`company` and `employee` respectively. New metadata remains optional for legacy
+finalized records; no historical earnings or identity is backfilled.
+
+Chronological allowance reductions, employment eligibility, attendance/leave
+review and integer rounding remain backend-owned. Existing allowance-change
+modes still apply across reassignment. An assignment crossing salary proration
+modes adds protected `MID_MONTH_SALARY_POLICY_REVIEW`; the provisional month uses
+its month-start policy mode (or the first eligible assigned mode if no
+month-start compensation exists). `POLICY_SCOPE_REVIEW` is also a protected
+source blocker. Neither can be bypassed by adjustment. Resolve the assignment or
+source policy and recalculate before finalization.
+
+Assignment changes invalidate the employee's draft summaries transactionally;
+named-policy edits invalidate drafts for employees with that assignment.
+Company edits retain conservative company-wide draft invalidation. Policy edits
+and assignments serialize on a non-public policy root revision. Transaction
+operations sharing a session run sequentially. Finalized summaries, source
+snapshots and ledger records are never rewritten by edits/reassignment.
+
+### Deployment and verification
+
+This is additive: existing collections, IDs, compensation versions and policies
+remain in place, and unassigned employees retain company fallback. Existing drafts
+may receive a new fingerprint/revision on first recalculation because resolved
+policy identity is now part of the source snapshot; existing adjustments can
+therefore require renewed review. Finalized records are never recalculated. No destructive
+migration or automated historical backfill is required. Run the existing index
+creation command before enabling writes: the original unique family/version and
+employee/version indexes remain; new policy/effective-date and assignment lookup
+indexes are additive. Old schema-only API clients can continue legacy operations;
+clients using named assignments must consume the new policy APIs and `policy`
+allowance source. Policy management does not grant or change any permissions.
+
+Named-policy regression tests cover separate policies, different employee salaries
+under one policy, zero overrides, effective reassignment/version changes, default
+fallback, revision conflicts/concurrent edits, immutable finalized history,
+branch/permission isolation, employee-create rollback, and actual HTTP/OpenAPI
+list/detail/history/assignment responses. MongoDB tests use only the existing
+`PAYROLL_TEST_MONGO_URI` disposable replica-set setup and dedicated test databases;
+application `MONGO_URI` and production data are never used.
